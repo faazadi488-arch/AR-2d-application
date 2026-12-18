@@ -6,4 +6,7 @@
     <files-path
         name="shared_packs"
         path="shared_packs/" />
+    <files-path
+        name="shared_scenes"
+        path="shared_scenes/" />
 </paths>

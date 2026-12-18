@@ -107,6 +107,9 @@ fun ShareCustomPackSheet(
   categories: List<CategoryEntity>,
   catalogItems: List<CatalogItem>,
   pronunciationMap: Map<String, String>,
+  placedItemCount: Int,
+  stageSentence: String,
+  onShareCurrentScene: () -> Unit,
   onSharePack: (List<CategoryEntity>, List<CatalogItem>) -> Unit,
   onImportPackClick: () -> Unit,
   onDismiss: () -> Unit,
@@ -146,17 +149,75 @@ fun ShareCustomPackSheet(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Share Categories & Items",
+            text = "Share Your Creations",
             style = MaterialTheme.typography.headlineSmall,
           )
           Text(
-            text = "Export your custom categories, cutouts, and recorded voices as a pack, or import one from a friend.",
+            text = "Share your current AR scene as a picture, or export custom categories, items, and voices.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
         IconButton(onClick = onDismiss) {
-          Icon(Icons.Rounded.Close, contentDescription = "Close pack sharing")
+          Icon(Icons.Rounded.Close, contentDescription = "Close share sheet")
+        }
+      }
+
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.padding(14.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PhotoLibrary,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.tertiary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (placedItemCount > 0) "Current Stage Scene ($placedItemCount items)" else "Current Stage Background",
+                style = MaterialTheme.typography.titleMedium,
+              )
+              Text(
+                text = stageSentence,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Button(
+            onClick = {
+              onDismiss()
+              onShareCurrentScene()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("share_current_scene_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Share,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onTertiary,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Share Scene Image (PNG)",
+              color = MaterialTheme.colorScheme.onTertiary,
+            )
+          }
         }
       }
 
@@ -184,10 +245,10 @@ fun ShareCustomPackSheet(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(
-            text = "Create custom categories, upload items via Add Item, or record your own voice pronunciations first — then share them here!",
+            text = "Want to share a reusable pack? Create custom categories, add items via Add Item, or record your own pronunciations to bundle them into an .ar2d.zip pack.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
           )
         }
       } else {
@@ -195,7 +256,7 @@ fun ShareCustomPackSheet(
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier = Modifier
             .fillMaxWidth()
-            .height(230.dp),
+            .height(190.dp),
         ) {
           if (customCategories.isNotEmpty()) {
             item {
@@ -288,7 +349,7 @@ fun ShareCustomPackSheet(
         ) {
           Icon(Icons.Rounded.Share, contentDescription = null)
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Share Pack with Others")
+          Text("Share Custom Pack (.zip)")
         }
       }
 

@@ -43,6 +43,11 @@ class ExampleRobolectricTest {
 
   @Before
   fun setUp() {
+    runCatching {
+      val field = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+      field.isAccessible = true
+      (field.get(null) as? MutableMap<*, *>)?.clear()
+    }
     context = ApplicationProvider.getApplicationContext()
     db = Room.inMemoryDatabaseBuilder(context, StudioDatabase::class.java)
       .allowMainThreadQueries()
@@ -179,5 +184,17 @@ class ExampleRobolectricTest {
     assertTrue(importResult.isSuccess)
     assertEquals(1, importResult.getOrThrow().categoriesAdded)
     assertEquals(1, importResult.getOrThrow().itemsAdded)
+  }
+
+  @Test
+  fun `share scene image creates FileProvider chooser intent`() {
+    val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
+    val path = BitmapUtils.savePngToAppFiles(context, bmp, "shared_scenes", "scene_test.png")
+    val intent = StudioPackManager.createShareImageFileIntent(
+      context = context,
+      file = File(path),
+      caption = "I can see a blue jacket.",
+    )
+    assertTrue(intent != null)
   }
 }

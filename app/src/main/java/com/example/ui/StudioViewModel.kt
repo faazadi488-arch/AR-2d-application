@@ -117,6 +117,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private val _isCapturing = MutableStateFlow(false)
   val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
 
+  private val _isMenusHidden = MutableStateFlow(false)
+  val isMenusHidden: StateFlow<Boolean> = _isMenusHidden.asStateFlow()
+
   private val _statusMessage = MutableStateFlow<String?>(null)
   val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -149,6 +152,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     _selectedDefaultBackground.value = background
     _stageBackgroundMode.value = StageBackgroundMode.DEMO
     _statusMessage.value = "Background: ${background.title}"
+  }
+
+  fun setMenusHidden(hidden: Boolean) {
+    _isMenusHidden.value = hidden
+  }
+
+  fun toggleMenusHidden() {
+    _isMenusHidden.update { !it }
   }
 
   fun toggleCameraFacing() {
@@ -303,12 +314,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  private var lastRemovedSnapshot: List<PlacedItem>? = null
+  private var lastRemovedSelectedId: String? = null
+
+  private val _canUndoStageRemoval = MutableStateFlow(false)
+  val canUndoStageRemoval: StateFlow<Boolean> = _canUndoStageRemoval.asStateFlow()
+
   fun removeItemById(instanceId: String) {
-    val remaining = _placedItems.value.filterNot { it.instanceId == instanceId }
+    val current = _placedItems.value
+    val target = current.firstOrNull { it.instanceId == instanceId } ?: return
+    lastRemovedSnapshot = current
+    lastRemovedSelectedId = _selectedInstanceId.value
+    _canUndoStageRemoval.value = true
+
+    val remaining = current.filterNot { it.instanceId == instanceId }
     _placedItems.value = remaining
     if (_selectedInstanceId.value == instanceId) {
       _selectedInstanceId.value = remaining.maxByOrNull { it.zIndex }?.instanceId
     }
+    _statusMessage.value = "Removed ${target.catalogItem.name}"
   }
 
   fun deleteSelectedItem() {
@@ -317,8 +341,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun clearStage() {
+    val current = _placedItems.value
+    if (current.isEmpty()) return
+    lastRemovedSnapshot = current
+    lastRemovedSelectedId = _selectedInstanceId.value
+    _canUndoStageRemoval.value = true
     _placedItems.value = emptyList()
     _selectedInstanceId.value = null
+    _statusMessage.value = "Cleared ${current.size} item(s) from stage"
+  }
+
+  fun undoLastRemoval() {
+    val snapshot = lastRemovedSnapshot ?: return
+    _placedItems.value = snapshot
+    _selectedInstanceId.value = lastRemovedSelectedId ?: snapshot.maxByOrNull { it.zIndex }?.instanceId
+    lastRemovedSnapshot = null
+    lastRemovedSelectedId = null
+    _canUndoStageRemoval.value = false
+  }
+
+  fun dismissUndoSnapshot() {
+    lastRemovedSnapshot = null
+    lastRemovedSelectedId = null
+    _canUndoStageRemoval.value = false
   }
 
   fun setSelectedColor(swatch: ColorSwatch) {
@@ -481,6 +526,49 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       onLaunchChooser(intent)
     } else {
       _statusMessage.value = "Photo file is unavailable to share"
+    }
+  }
+
+  fun shareCurrentStageScene(
+    cameraBitmap: Bitmap?,
+    stageSize: IntSize,
+    digitalZoomScale: Float,
+    onLaunchChooser: (Intent) -> Unit,
+  ) {
+    val itemsSnapshot = _placedItems.value.sortedBy { it.zIndex }
+    val activeDefaultResId = _selectedDefaultBackground.value.drawableResId
+    val bgBitmap = when (_stageBackgroundMode.value) {
+      StageBackgroundMode.CAMERA -> cameraBitmap ?: BitmapFactory.decodeResource(appContext.resources, activeDefaultResId) ?: demoBitmap
+      StageBackgroundMode.DEMO -> BitmapFactory.decodeResource(appContext.resources, activeDefaultResId) ?: demoBitmap
+      StageBackgroundMode.CUSTOM_PHOTO -> _customBackgroundBitmap.value ?: demoBitmap
+    }
+    val modeSnapshot = _viewportMode.value
+    val effectiveDigitalZoom = if (_stageBackgroundMode.value == StageBackgroundMode.CAMERA) {
+      digitalZoomScale
+    } else {
+      _zoomRatio.value
+    }
+
+    viewModelScope.launch {
+      val intent = withContext(Dispatchers.Default) {
+        val composited = BitmapUtils.compositeScene(
+          context = appContext,
+          background = bgBitmap,
+          stageSize = stageSize,
+          viewportMode = modeSnapshot,
+          digitalZoomScale = effectiveDigitalZoom,
+          placedItems = itemsSnapshot,
+        )
+        val filename = "ar2d_share_${System.currentTimeMillis()}.png"
+        val path = BitmapUtils.savePngToAppFiles(appContext, composited, "shared_scenes", filename)
+        val caption = VocabularySentenceBuilder.buildSceneSentence(itemsSnapshot)
+        StudioPackManager.createShareImageFileIntent(appContext, File(path), caption)
+      }
+      if (intent != null) {
+        onLaunchChooser(intent)
+      } else {
+        _statusMessage.value = "Could not share scene image"
+      }
     }
   }
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -46,9 +47,9 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -241,6 +242,7 @@ fun StageUtilityRail(
   viewportMode: ViewportMode,
   zoomRatio: Float,
   hasPlacedItems: Boolean,
+  onHideMenus: () -> Unit,
   onToggleCameraFacing: () -> Unit,
   onToggleViewport: () -> Unit,
   onZoomChange: (Float) -> Unit,
@@ -327,6 +329,17 @@ fun StageUtilityRail(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
         ) {
+          IconButton(
+            onClick = onHideMenus,
+            modifier = Modifier.testTag("hide_menus_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.VisibilityOff,
+              contentDescription = "Hide menus",
+              tint = Color.White,
+            )
+          }
+
           if (stageMode == StageBackgroundMode.CAMERA) {
             IconButton(
               onClick = onToggleCameraFacing,
@@ -540,7 +553,7 @@ fun SelectedItemInspector(
           onClick = onRotate,
           modifier = Modifier.testTag("rotate_button"),
         ) {
-          Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
+          Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
         }
         IconButton(
           onClick = onFlipHorizontal,
@@ -698,10 +711,11 @@ fun BottomStudioDock(
           FilterChip(
             selected = false,
             onClick = onOpenSharePacks,
-            label = { Text("Share Packs") },
+            label = { Text("Share") },
             leadingIcon = {
               Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
             },
+            modifier = Modifier.testTag("share_creations_chip"),
           )
         }
       }

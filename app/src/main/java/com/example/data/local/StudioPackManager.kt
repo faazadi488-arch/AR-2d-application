@@ -25,7 +25,10 @@ data class PackImportResult(
 object StudioPackManager {
 
   fun createSharePhotoIntent(context: Context, photo: GalleryPhotoEntity): Intent? {
-    val file = File(photo.imagePath)
+    return createShareImageFileIntent(context, File(photo.imagePath), photo.sentence)
+  }
+
+  fun createShareImageFileIntent(context: Context, file: File, caption: String): Intent? {
     if (!file.exists()) return null
     val uri = FileProvider.getUriForFile(
       context,
@@ -35,10 +38,10 @@ object StudioPackManager {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
       type = "image/png"
       putExtra(Intent.EXTRA_STREAM, uri)
-      putExtra(Intent.EXTRA_TEXT, "${photo.sentence}\n— Made with AR 2D Studio")
+      putExtra(Intent.EXTRA_TEXT, "$caption\n— Made with AR 2D Studio")
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return Intent.createChooser(sendIntent, "Share AR Photo")
+    return Intent.createChooser(sendIntent, "Share AR Creation")
   }
 
   fun exportPackAndBuildShareIntent(
