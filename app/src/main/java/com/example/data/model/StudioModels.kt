@@ -142,3 +142,46 @@ object BuiltInCatalog {
     CatalogItem("builtin_sofa", "Sofa", "Furniture", builtInKey = "sofa", defaultColorId = "green"),
   )
 }
+
+data class DefaultBackground(
+  val id: String,
+  val title: String,
+  val subtitle: String,
+  @DrawableRes val drawableResId: Int,
+)
+
+object BuiltInBackgrounds {
+  val backgrounds: List<DefaultBackground> = listOf(
+    DefaultBackground(
+      id = "studio",
+      title = "Photo Studio",
+      subtitle = "Warm portrait backdrop",
+      drawableResId = R.drawable.img_demo_studio,
+    ),
+    DefaultBackground(
+      id = "living_room",
+      title = "Living Room",
+      subtitle = "Cozy sunlight & oak floor",
+      drawableResId = R.drawable.img_bg_living_room,
+    ),
+    DefaultBackground(
+      id = "park",
+      title = "Sunny Park",
+      subtitle = "Outdoor garden pathway",
+      drawableResId = R.drawable.img_bg_park,
+    ),
+    DefaultBackground(
+      id = "bedroom",
+      title = "Bedroom Closet",
+      subtitle = "Wardrobe & mirror corner",
+      drawableResId = R.drawable.img_bg_bedroom,
+    ),
+    DefaultBackground(
+      id = "classroom",
+      title = "Classroom",
+      subtitle = "English learning stage",
+      drawableResId = R.drawable.img_bg_classroom,
+    ),
+  )
+}
+

@@ -419,7 +419,7 @@ fun StageUtilityRail(
           ) {
             Icon(
               imageVector = Icons.Rounded.AutoAwesome,
-              contentDescription = "Demo Studio Mode",
+              contentDescription = "Scene Backgrounds",
               tint = if (stageMode == StageBackgroundMode.DEMO) MaterialTheme.colorScheme.tertiary else Color(0xFFA09DB8),
             )
           }

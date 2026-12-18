@@ -16,9 +16,11 @@ import com.example.data.local.GalleryPhotoEntity
 import com.example.data.local.StudioDatabase
 import com.example.data.local.StudioPackManager
 import com.example.data.local.StudioRepository
+import com.example.data.model.BuiltInBackgrounds
 import com.example.data.model.BuiltInCatalog
 import com.example.data.model.CatalogItem
 import com.example.data.model.ColorSwatch
+import com.example.data.model.DefaultBackground
 import com.example.data.model.PlacedItem
 import com.example.data.model.StageBackgroundMode
 import com.example.data.model.StudioColors
@@ -88,6 +90,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private val _stageBackgroundMode = MutableStateFlow(StageBackgroundMode.CAMERA)
   val stageBackgroundMode: StateFlow<StageBackgroundMode> = _stageBackgroundMode.asStateFlow()
 
+  private val _selectedDefaultBackground = MutableStateFlow(BuiltInBackgrounds.backgrounds.first())
+  val selectedDefaultBackground: StateFlow<DefaultBackground> = _selectedDefaultBackground.asStateFlow()
+
   private val _customBackgroundBitmap = MutableStateFlow<Bitmap?>(null)
   val customBackgroundBitmap: StateFlow<Bitmap?> = _customBackgroundBitmap.asStateFlow()
 
@@ -138,6 +143,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setStageBackgroundMode(mode: StageBackgroundMode) {
     _stageBackgroundMode.value = mode
+  }
+
+  fun selectDefaultBackground(background: DefaultBackground) {
+    _selectedDefaultBackground.value = background
+    _stageBackgroundMode.value = StageBackgroundMode.DEMO
+    _statusMessage.value = "Background: ${background.title}"
   }
 
   fun toggleCameraFacing() {
@@ -399,9 +410,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   ) {
     if (_isCapturing.value) return
     val itemsSnapshot = _placedItems.value.sortedBy { it.zIndex }
+    val activeDefaultResId = _selectedDefaultBackground.value.drawableResId
     val bgBitmap = when (_stageBackgroundMode.value) {
-      StageBackgroundMode.CAMERA -> cameraBitmap ?: demoBitmap
-      StageBackgroundMode.DEMO -> demoBitmap
+      StageBackgroundMode.CAMERA -> cameraBitmap ?: BitmapFactory.decodeResource(appContext.resources, activeDefaultResId) ?: demoBitmap
+      StageBackgroundMode.DEMO -> BitmapFactory.decodeResource(appContext.resources, activeDefaultResId) ?: demoBitmap
       StageBackgroundMode.CUSTOM_PHOTO -> _customBackgroundBitmap.value ?: demoBitmap
     }
     val modeSnapshot = _viewportMode.value

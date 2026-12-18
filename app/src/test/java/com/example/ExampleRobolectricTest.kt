@@ -62,6 +62,21 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `sneakers drawable is solid and visible while preserving transparent background`() {
+    val bmp = android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.item_sneakers)
+    assertTrue(bmp != null && bmp.width > 0 && bmp.height > 0)
+    var opaqueCount = 0
+    for (y in 0 until bmp.height step 2) {
+      for (x in 0 until bmp.width step 2) {
+        if (Color.alpha(bmp.getPixel(x, y)) > 200) opaqueCount++
+      }
+    }
+    val totalSampled = (bmp.width / 2) * (bmp.height / 2)
+    assertTrue("Sneakers should have substantial visible pixels", opaqueCount > totalSampled / 5)
+    assertEquals(0, Color.alpha(bmp.getPixel(0, 0)))
+  }
+
+  @Test
   fun `removeWhiteBackground clears border white while preserving center subject`() {
     val src = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(src)

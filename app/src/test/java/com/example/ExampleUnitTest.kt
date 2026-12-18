@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.model.BuiltInBackgrounds
 import com.example.data.model.BuiltInCatalog
 import com.example.data.model.CatalogItem
 import com.example.data.model.PlacedItem
@@ -18,6 +19,14 @@ class ExampleUnitTest {
     assertEquals(ids.size, ids.toSet().size)
     assertTrue(BuiltInCatalog.items.all { it.category in BuiltInCatalog.defaultCategories })
     assertTrue(BuiltInCatalog.items.none { it.isCustom })
+  }
+
+  @Test
+  fun `built in backgrounds has multiple unique scenes`() {
+    val bgs = BuiltInBackgrounds.backgrounds
+    assertTrue(bgs.size >= 5)
+    assertEquals(bgs.size, bgs.map { it.id }.toSet().size)
+    assertTrue(bgs.all { it.title.isNotBlank() && it.drawableResId != 0 })
   }
 
   @Test

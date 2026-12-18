@@ -39,6 +39,7 @@ fun CameraStageBackground(
   useFrontCamera: Boolean,
   zoomRatio: Float,
   viewportMode: ViewportMode,
+  defaultBackgroundResId: Int,
   customBackgroundBitmap: Bitmap?,
   onHardwareZoomRangeChanged: (Float, Float) -> Unit,
   onPreviewViewReady: (PreviewView?) -> Unit,
@@ -167,8 +168,8 @@ fun CameraStageBackground(
         )
       } else {
         Image(
-          painter = painterResource(id = R.drawable.img_demo_studio),
-          contentDescription = "Demo studio background",
+          painter = painterResource(id = defaultBackgroundResId),
+          contentDescription = "Default studio background",
           contentScale = contentScale,
           modifier = Modifier
             .fillMaxSize()

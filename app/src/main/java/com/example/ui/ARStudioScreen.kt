@@ -49,6 +49,7 @@ import com.example.ui.components.BottomStudioDock
 import com.example.ui.components.CameraPermissionOnboardingCard
 import com.example.ui.components.CameraStageBackground
 import com.example.ui.components.CustomPronunciationDialog
+import com.example.ui.components.DefaultBackgroundsSheet
 import com.example.ui.components.InteractiveStageLayer
 import com.example.ui.components.ManageCategoriesDialog
 import com.example.ui.components.NewCategoryDialog
@@ -76,6 +77,7 @@ fun ARStudioScreen(
   val selectedInstanceId by viewModel.selectedInstanceId.collectAsStateWithLifecycle()
   val selectedItem by viewModel.selectedPlacedItem.collectAsStateWithLifecycle()
   val stageMode by viewModel.stageBackgroundMode.collectAsStateWithLifecycle()
+  val selectedDefaultBg by viewModel.selectedDefaultBackground.collectAsStateWithLifecycle()
   val customBackgroundBitmap by viewModel.customBackgroundBitmap.collectAsStateWithLifecycle()
   val useFrontCamera by viewModel.useFrontCamera.collectAsStateWithLifecycle()
   val zoomRatio by viewModel.zoomRatio.collectAsStateWithLifecycle()
@@ -102,6 +104,7 @@ fun ARStudioScreen(
   var showNewCategoryDialog by remember { mutableStateOf(false) }
   var showManageCategoriesDialog by remember { mutableStateOf(false) }
   var showSharePackSheet by remember { mutableStateOf(false) }
+  var showBackgroundsSheet by remember { mutableStateOf(false) }
   var pronunciationTargetItem by remember { mutableStateOf<CatalogItem?>(null) }
   var showFlash by remember { mutableStateOf(false) }
 
@@ -148,6 +151,7 @@ fun ARStudioScreen(
       showNewCategoryDialog ||
       showManageCategoriesDialog ||
       showSharePackSheet ||
+      showBackgroundsSheet ||
       pronunciationTargetItem != null ||
       lastCapturedPhoto != null ||
       selectedInstanceId != null,
@@ -155,6 +159,7 @@ fun ARStudioScreen(
     when {
       lastCapturedPhoto != null -> viewModel.dismissCapturedPreview()
       pronunciationTargetItem != null -> pronunciationTargetItem = null
+      showBackgroundsSheet -> showBackgroundsSheet = false
       showSharePackSheet -> showSharePackSheet = false
       showManageCategoriesDialog -> showManageCategoriesDialog = false
       showAddCustomSheet -> showAddCustomSheet = false
@@ -176,6 +181,7 @@ fun ARStudioScreen(
       useFrontCamera = useFrontCamera,
       zoomRatio = zoomRatio,
       viewportMode = viewportMode,
+      defaultBackgroundResId = selectedDefaultBg.drawableResId,
       customBackgroundBitmap = customBackgroundBitmap,
       onHardwareZoomRangeChanged = viewModel::updateHardwareZoomRange,
       onPreviewViewReady = { previewViewRef = it },
@@ -201,7 +207,7 @@ fun ARStudioScreen(
           cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         },
         onTryDemoMode = {
-          viewModel.setStageBackgroundMode(StageBackgroundMode.DEMO)
+          showBackgroundsSheet = true
         },
         onUploadBackground = {
           backgroundPhotoLauncher.launch(
@@ -246,7 +252,7 @@ fun ARStudioScreen(
               cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
           },
-          onSwitchToDemo = { viewModel.setStageBackgroundMode(StageBackgroundMode.DEMO) },
+          onSwitchToDemo = { showBackgroundsSheet = true },
           onPickBackgroundPhoto = {
             backgroundPhotoLauncher.launch(
               PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -367,6 +373,20 @@ fun ARStudioScreen(
       onDeleteCategory = viewModel::deleteCategory,
       onRestoreDefaults = viewModel::restoreDefaultCategories,
       onDismiss = { showManageCategoriesDialog = false },
+    )
+  }
+
+  if (showBackgroundsSheet) {
+    DefaultBackgroundsSheet(
+      selectedBackgroundId = selectedDefaultBg.id,
+      isDemoModeActive = stageMode == StageBackgroundMode.DEMO,
+      onSelectBackground = viewModel::selectDefaultBackground,
+      onUploadOwnPhoto = {
+        backgroundPhotoLauncher.launch(
+          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+      },
+      onDismiss = { showBackgroundsSheet = false },
     )
   }
 

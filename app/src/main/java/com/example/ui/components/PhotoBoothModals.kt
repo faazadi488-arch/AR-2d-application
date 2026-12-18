@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +89,9 @@ import com.example.R
 import com.example.audio.VoiceRecorderManager
 import com.example.data.local.CategoryEntity
 import com.example.data.local.GalleryPhotoEntity
+import com.example.data.model.BuiltInBackgrounds
 import com.example.data.model.CatalogItem
+import com.example.data.model.DefaultBackground
 import com.example.data.model.StudioColors
 import com.example.graphics.ItemArtworkRenderer
 import java.io.File
@@ -1049,7 +1052,7 @@ fun CameraPermissionOnboardingCard(
         ) {
           Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Demo Mode", maxLines = 1)
+          Text("Scenes", maxLines = 1)
         }
         OutlinedButton(
           onClick = onUploadBackground,
@@ -1063,6 +1066,145 @@ fun CameraPermissionOnboardingCard(
           Text("Photo", maxLines = 1)
         }
       }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DefaultBackgroundsSheet(
+  selectedBackgroundId: String,
+  isDemoModeActive: Boolean,
+  onSelectBackground: (DefaultBackground) -> Unit,
+  onUploadOwnPhoto: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val backgrounds = BuiltInBackgrounds.backgrounds
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+  ) {
+    Column(
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(horizontal = 18.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Scene Backgrounds",
+            style = MaterialTheme.typography.headlineSmall,
+          )
+          Text(
+            text = "Choose a built-in stage scene or upload your own photo",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Rounded.Close, contentDescription = "Close backgrounds picker")
+        }
+      }
+
+      LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 8.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(360.dp),
+      ) {
+        items(backgrounds, key = { it.id }) { bg ->
+          val isSelected = isDemoModeActive && bg.id == selectedBackgroundId
+          Surface(
+            onClick = {
+              onSelectBackground(bg)
+              onDismiss()
+            },
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(
+              width = if (isSelected) 2.5.dp else 1.dp,
+              color = if (isSelected) MaterialTheme.colorScheme.tertiary else Color.White.copy(alpha = 0.1f),
+            ),
+            modifier = Modifier.testTag("default_bg_${bg.id}"),
+          ) {
+            Box {
+              Column {
+                Image(
+                  painter = painterResource(id = bg.drawableResId),
+                  contentDescription = bg.title,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                )
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                  Text(
+                    text = bg.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = bg.subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              if (isSelected) {
+                Surface(
+                  color = MaterialTheme.colorScheme.tertiary,
+                  shape = RoundedCornerShape(50),
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Active background",
+                    tint = MaterialTheme.colorScheme.onTertiary,
+                    modifier = Modifier
+                      .padding(4.dp)
+                      .size(16.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      OutlinedButton(
+        onClick = {
+          onDismiss()
+          onUploadOwnPhoto()
+        },
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(48.dp)
+          .testTag("backgrounds_upload_custom_button"),
+      ) {
+        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Upload Own Background Photo")
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
     }
   }
 }
