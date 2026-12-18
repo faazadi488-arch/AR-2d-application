@@ -51,10 +51,17 @@ class VoiceRecorderManager(private val context: Context) {
       rec.setAudioSamplingRate(44100)
       rec.setMaxDuration(maxSeconds * 1000)
       rec.setOutputFile(outputFile.absolutePath)
+      var autoStoppedTriggered = false
+      fun triggerAutoStop() {
+        if (autoStoppedTriggered) return
+        autoStoppedTriggered = true
+        stopRecording()
+        onAutoStopped()
+      }
+
       rec.setOnInfoListener { _, what, _ ->
         if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-          stopRecording()
-          onAutoStopped()
+          triggerAutoStop()
         }
       }
       rec.prepare()
@@ -71,8 +78,7 @@ class VoiceRecorderManager(private val context: Context) {
           val elapsed = (System.currentTimeMillis() - startMs) / 1000f
           _elapsedSeconds.value = elapsed.coerceAtMost(maxSeconds.toFloat())
           if (elapsed >= maxSeconds.toFloat()) {
-            stopRecording()
-            onAutoStopped()
+            triggerAutoStop()
             break
           }
           delay(100)

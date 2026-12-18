@@ -29,7 +29,7 @@ abstract class StudioDatabase : RoomDatabase() {
           StudioDatabase::class.java,
           "ar_2d_studio.db",
         )
-          .fallbackToDestructiveMigration(dropAllTables = false)
+          .fallbackToDestructiveMigration(dropAllTables = true)
           .build()
           .also { INSTANCE = it }
       }

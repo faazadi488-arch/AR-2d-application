@@ -2,9 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroidSize
@@ -17,15 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -63,7 +56,6 @@ fun InteractiveStageLayer(
   stageSize: IntSize,
   onSelectItem: (String?) -> Unit,
   onTransformItem: (instanceId: String, deltaNormX: Float, deltaNormY: Float, zoomFactor: Float, rotationDelta: Float) -> Unit,
-  onRemoveItem: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -96,9 +88,10 @@ fun InteractiveStageLayer(
 
           do {
             val event = awaitPointerEvent()
+            val hasConsumed = event.changes.any { it.isConsumed }
             val activePointers = event.changes.count { it.pressed }
             val selId = currentSelectedId
-            if (activePointers >= 2 && selId != null) {
+            if (!hasConsumed && activePointers >= 2 && selId != null) {
               val zoomChange = event.calculateZoom()
               val rotationChange = event.calculateRotation()
               val panChange = event.calculatePan()
@@ -258,7 +251,6 @@ fun InteractiveStageLayer(
       }
 
       if (isSelected) {
-        // Vocabulary label pill
         Surface(
           color = Color(0xD9161422),
           shape = RoundedCornerShape(50),
@@ -278,40 +270,6 @@ fun InteractiveStageLayer(
             color = MaterialTheme.colorScheme.tertiary,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
-        }
-
-        // Large, prominent 48dp touch-target Remove button at the top-right corner of the item
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .align(Alignment.Center)
-            .zIndex(item.zIndex + 0.8f)
-            .offset {
-              val halfW = with(density) { (baseSizeDp.toPx() * item.scale) / 2f }
-              val halfH = with(density) { (baseSizeDp.toPx() * item.scale) / 2f }
-              IntOffset((centerOffsetX + halfW).roundToInt(), (centerOffsetY - halfH).roundToInt())
-            }
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .clickable { onRemoveItem(item.instanceId) }
-            .padding(6.dp)
-            .testTag("stage_remove_item_button"),
-        ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .size(34.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.error)
-              .border(2.dp, Color.White, CircleShape),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Close,
-              contentDescription = "Remove ${item.catalogItem.name} from picture",
-              tint = Color.White,
-              modifier = Modifier.size(20.dp),
-            )
-          }
         }
       }
     }

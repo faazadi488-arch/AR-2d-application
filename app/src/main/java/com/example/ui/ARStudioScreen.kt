@@ -50,6 +50,7 @@ import com.example.ui.components.CameraPermissionOnboardingCard
 import com.example.ui.components.CameraStageBackground
 import com.example.ui.components.CustomPronunciationDialog
 import com.example.ui.components.InteractiveStageLayer
+import com.example.ui.components.ManageCategoriesDialog
 import com.example.ui.components.NewCategoryDialog
 import com.example.ui.components.OfflineGallerySheet
 import com.example.ui.components.PhotoPreviewDialog
@@ -99,6 +100,7 @@ fun ARStudioScreen(
   var showAddCustomSheet by remember { mutableStateOf(false) }
   var showGallerySheet by remember { mutableStateOf(false) }
   var showNewCategoryDialog by remember { mutableStateOf(false) }
+  var showManageCategoriesDialog by remember { mutableStateOf(false) }
   var showSharePackSheet by remember { mutableStateOf(false) }
   var pronunciationTargetItem by remember { mutableStateOf<CatalogItem?>(null) }
   var showFlash by remember { mutableStateOf(false) }
@@ -144,6 +146,7 @@ fun ARStudioScreen(
     enabled = showAddCustomSheet ||
       showGallerySheet ||
       showNewCategoryDialog ||
+      showManageCategoriesDialog ||
       showSharePackSheet ||
       pronunciationTargetItem != null ||
       lastCapturedPhoto != null ||
@@ -153,6 +156,7 @@ fun ARStudioScreen(
       lastCapturedPhoto != null -> viewModel.dismissCapturedPreview()
       pronunciationTargetItem != null -> pronunciationTargetItem = null
       showSharePackSheet -> showSharePackSheet = false
+      showManageCategoriesDialog -> showManageCategoriesDialog = false
       showAddCustomSheet -> showAddCustomSheet = false
       showGallerySheet -> showGallerySheet = false
       showNewCategoryDialog -> showNewCategoryDialog = false
@@ -188,7 +192,6 @@ fun ARStudioScreen(
       stageSize = stageSize,
       onSelectItem = { id -> viewModel.selectPlacedItem(id, speak = true) },
       onTransformItem = viewModel::transformPlacedItem,
-      onRemoveItem = viewModel::removeItemById,
       modifier = Modifier.fillMaxSize(),
     )
 
@@ -291,6 +294,7 @@ fun ARStudioScreen(
         isCapturing = isCapturing,
         onSelectCategory = viewModel::selectCategory,
         onCreateCategoryClick = { showNewCategoryDialog = true },
+        onManageCategoriesClick = { showManageCategoriesDialog = true },
         onOpenSharePacks = { showSharePackSheet = true },
         onPlaceItem = viewModel::addItemToStage,
         onDeleteCustomItem = viewModel::deleteCustomItem,
@@ -356,15 +360,33 @@ fun ARStudioScreen(
     )
   }
 
+  if (showManageCategoriesDialog) {
+    ManageCategoriesDialog(
+      categories = categories,
+      catalogItems = catalogItems,
+      onDeleteCategory = viewModel::deleteCategory,
+      onRestoreDefaults = viewModel::restoreDefaultCategories,
+      onDismiss = { showManageCategoriesDialog = false },
+    )
+  }
+
+  val launchShareIntent: (android.content.Intent) -> Unit = { chooserIntent ->
+    runCatching {
+      context.startActivity(chooserIntent)
+    }.onFailure {
+      scope.launch {
+        snackbarHostState.showSnackbar("No app available to share this file")
+      }
+    }
+  }
+
   if (showSharePackSheet) {
     ShareCustomPackSheet(
       categories = categories,
       catalogItems = catalogItems,
       pronunciationMap = pronunciationMap,
       onSharePack = { selectedCats, selectedItems ->
-        viewModel.exportAndSharePack(selectedCats, selectedItems) { chooserIntent ->
-          context.startActivity(chooserIntent)
-        }
+        viewModel.exportAndSharePack(selectedCats, selectedItems, launchShareIntent)
       },
       onImportPackClick = {
         importPackLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
@@ -392,9 +414,7 @@ fun ARStudioScreen(
       },
       onSpeakPhoto = viewModel::speakPhotoOutLoud,
       onSharePhoto = { photo ->
-        viewModel.sharePhoto(photo) { chooserIntent ->
-          context.startActivity(chooserIntent)
-        }
+        viewModel.sharePhoto(photo, launchShareIntent)
       },
       onDownloadPhoto = viewModel::exportPhotoToDevice,
       onDeletePhoto = viewModel::deleteGalleryPhoto,
@@ -407,9 +427,7 @@ fun ARStudioScreen(
       photo = captured,
       onSpeakOutLoud = viewModel::speakPhotoOutLoud,
       onSharePhoto = { photo ->
-        viewModel.sharePhoto(photo) { chooserIntent ->
-          context.startActivity(chooserIntent)
-        }
+        viewModel.sharePhoto(photo, launchShareIntent)
       },
       onDownloadPng = viewModel::exportPhotoToDevice,
       onDelete = viewModel::deleteGalleryPhoto,

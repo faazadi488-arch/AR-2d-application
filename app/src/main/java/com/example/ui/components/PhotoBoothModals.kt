@@ -883,6 +883,111 @@ fun NewCategoryDialog(
 }
 
 @Composable
+fun ManageCategoriesDialog(
+  categories: List<CategoryEntity>,
+  catalogItems: List<CatalogItem>,
+  onDeleteCategory: (String) -> Unit,
+  onRestoreDefaults: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      color = MaterialTheme.colorScheme.surface,
+      shape = RoundedCornerShape(24.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(20.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Manage Categories",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          IconButton(onClick = onDismiss) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close category manager")
+          }
+        }
+
+        if (categories.isEmpty()) {
+          Text(
+            text = "No categories present. Add a new one or restore defaults.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(260.dp),
+          ) {
+            items(categories, key = { it.name }) { cat ->
+              val count = catalogItems.count { it.category == cat.name }
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(cat.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      text = "$count item(s)",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onDeleteCategory(cat.name) },
+                    modifier = Modifier.testTag("delete_category_${cat.name}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "Remove ${cat.name} category",
+                      tint = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        Row(
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          TextButton(
+            onClick = onRestoreDefaults,
+            modifier = Modifier.testTag("restore_default_categories_button"),
+          ) {
+            Text("Restore Defaults")
+          }
+          Button(onClick = onDismiss) {
+            Text("Done")
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 fun CameraPermissionOnboardingCard(
   onEnableCamera: () -> Unit,
   onTryDemoMode: () -> Unit,

@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,7 +10,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
-import com.example.audio.SceneSpeechSegment
 import com.example.audio.SpeechAudioManager
 import com.example.data.local.CategoryEntity
 import com.example.data.local.GalleryPhotoEntity
@@ -121,9 +121,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     BitmapFactory.decodeResource(appContext.resources, R.drawable.img_demo_studio)
   }
 
+  private val prefs = appContext.getSharedPreferences("ar_2d_studio_prefs", Context.MODE_PRIVATE)
+
   init {
     viewModelScope.launch {
-      repository.ensureDefaultCategories()
+      if (!prefs.getBoolean("defaults_seeded_v1", false)) {
+        repository.ensureDefaultCategories()
+        prefs.edit().putBoolean("defaults_seeded_v1", true).apply()
+      }
     }
   }
 
@@ -330,43 +335,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun speakFullSceneSentence() {
-    val sorted = _placedItems.value.sortedBy { it.zIndex }
-    val pronMap = pronunciationMap.value
-    val segments = sorted.map { item ->
-      val audioPath = pronMap[item.catalogItem.id] ?: item.catalogItem.customAudioPath
-      val colorPrefix = if (!item.colorSwatch.isNatural) item.colorSwatch.label else null
-      SceneSpeechSegment(
-        audioPath = audioPath,
-        fallbackPhrase = item.spokenArticlePhrase(),
-        colorPrefix = colorPrefix,
-      )
-    }
-    audioManager.speakSceneSegments(
-      segments = segments,
-      emptyFallback = VocabularySentenceBuilder.buildSceneSentence(sorted),
-    )
+    val sentence = VocabularySentenceBuilder.buildSceneSentence(_placedItems.value)
+    audioManager.speakText(sentence)
   }
 
   fun speakPhotoOutLoud(photo: GalleryPhotoEntity) {
-    if (photo.itemSequence.isBlank()) {
-      audioManager.speakText(photo.sentence)
-      return
-    }
-    val pronMap = pronunciationMap.value
-    val segments = photo.itemSequence.split(";;").mapNotNull { token ->
-      val parts = token.split("|")
-      if (parts.size < 3) return@mapNotNull null
-      val itemId = parts[0]
-      val colorPrefix = parts[1].takeIf { it.isNotBlank() }
-      val fallback = parts[2]
-      val audioPath = pronMap[itemId] ?: catalogItems.value.firstOrNull { it.id == itemId }?.customAudioPath
-      SceneSpeechSegment(
-        audioPath = audioPath,
-        fallbackPhrase = fallback,
-        colorPrefix = colorPrefix,
-      )
-    }
-    audioManager.speakSceneSegments(segments, photo.sentence)
+    audioManager.speakText(photo.sentence)
   }
 
   fun speakSentence(sentence: String) {
@@ -565,12 +539,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  fun deleteCustomCategory(name: String) {
+  fun deleteCategory(name: String) {
     viewModelScope.launch {
-      repository.deleteCustomCategory(name)
+      repository.deleteCategory(name)
       if (_selectedCategory.value == name) {
         _selectedCategory.value = "All"
       }
+      _statusMessage.value = "Removed \"$name\" category"
+    }
+  }
+
+  fun restoreDefaultCategories() {
+    viewModelScope.launch {
+      repository.ensureDefaultCategories()
+      _statusMessage.value = "Default categories restored"
     }
   }
 

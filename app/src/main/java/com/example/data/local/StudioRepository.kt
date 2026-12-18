@@ -46,8 +46,8 @@ class StudioRepository(private val dao: StudioDao) {
     }
   }
 
-  suspend fun deleteCustomCategory(name: String) {
-    dao.deleteCustomCategory(name)
+  suspend fun deleteCategory(name: String) {
+    dao.deleteCategory(name)
   }
 
   suspend fun addCustomItem(
@@ -82,10 +82,16 @@ class StudioRepository(private val dao: StudioDao) {
 
   suspend fun savePronunciation(itemId: String, audioPath: String) {
     dao.upsertPronunciation(PronunciationEntity(itemId = itemId, audioPath = audioPath))
+    itemId.removePrefix("custom_").takeIf { itemId.startsWith("custom_") }?.toLongOrNull()?.let { dbId ->
+      dao.updateCustomItemAudioPath(dbId, audioPath)
+    }
   }
 
   suspend fun deletePronunciation(itemId: String, existingPath: String?) {
     dao.deletePronunciation(itemId)
+    itemId.removePrefix("custom_").takeIf { itemId.startsWith("custom_") }?.toLongOrNull()?.let { dbId ->
+      dao.updateCustomItemAudioPath(dbId, null)
+    }
     existingPath?.let { runCatching { File(it).delete() } }
   }
 

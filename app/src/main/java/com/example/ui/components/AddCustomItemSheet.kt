@@ -120,11 +120,15 @@ fun AddCustomItemSheet(
   val elapsedSeconds by recorderManager.elapsedSeconds.collectAsStateWithLifecycle()
   val isPlayingPreview by recorderManager.isPlayingPreview.collectAsStateWithLifecycle()
   var recordedFile by remember { mutableStateOf<File?>(null) }
+  var savedSubmitted by remember { mutableStateOf(false) }
   var micPermissionDenied by remember { mutableStateOf(false) }
 
   DisposableEffect(Unit) {
     onDispose {
       recorderManager.release()
+      if (!savedSubmitted) {
+        recordedFile?.delete()
+      }
     }
   }
 
@@ -483,6 +487,7 @@ fun AddCustomItemSheet(
       Button(
         onClick = {
           val bmp = processedBitmap ?: return@Button
+          savedSubmitted = true
           onSaveItem(itemName.trim(), selectedCategory, bmp, recordedFile)
           onDismiss()
         },

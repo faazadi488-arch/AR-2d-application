@@ -17,8 +17,8 @@ interface StudioDao {
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insertCategories(categories: List<CategoryEntity>)
 
-  @Query("DELETE FROM categories WHERE name = :name AND isDefault = 0")
-  suspend fun deleteCustomCategory(name: String)
+  @Query("DELETE FROM categories WHERE name = :name")
+  suspend fun deleteCategory(name: String)
 
   @Query("SELECT * FROM custom_items ORDER BY createdAt DESC")
   fun observeCustomItems(): Flow<List<CustomItemEntity>>
@@ -43,6 +43,9 @@ interface StudioDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertPronunciation(entity: PronunciationEntity)
+
+  @Query("UPDATE custom_items SET audioPath = :audioPath WHERE id = :id")
+  suspend fun updateCustomItemAudioPath(id: Long, audioPath: String?)
 
   @Query("DELETE FROM item_pronunciations WHERE itemId = :itemId")
   suspend fun deletePronunciation(itemId: String)

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -252,129 +253,11 @@ fun StageUtilityRail(
 ) {
   var showZoomSlider by remember { mutableStateOf(false) }
 
-  Column(
-    horizontalAlignment = Alignment.End,
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.Top,
     modifier = modifier,
   ) {
-    Surface(
-      color = Color(0xCC161422),
-      shape = RoundedCornerShape(20.dp),
-      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
-      ) {
-        if (stageMode == StageBackgroundMode.CAMERA) {
-          IconButton(
-            onClick = onToggleCameraFacing,
-            modifier = Modifier.testTag("flip_camera_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.FlipCameraAndroid,
-              contentDescription = "Flip front or back camera",
-              tint = Color.White,
-            )
-          }
-        }
-
-        IconButton(
-          onClick = onToggleViewport,
-          modifier = Modifier.testTag("viewport_toggle_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.AspectRatio,
-            contentDescription = if (viewportMode == ViewportMode.FILL) "Switch to Wide Fit" else "Switch to Fill",
-            tint = if (viewportMode == ViewportMode.WIDE_FIT) MaterialTheme.colorScheme.tertiary else Color.White,
-          )
-        }
-
-        IconButton(
-          onClick = { showZoomSlider = !showZoomSlider },
-          modifier = Modifier.testTag("zoom_toggle_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.ZoomIn,
-            contentDescription = "Toggle camera zoom controls",
-            tint = if (showZoomSlider || zoomRatio != 1.0f) MaterialTheme.colorScheme.secondary else Color.White,
-          )
-        }
-        Text(
-          text = "${String.format("%.1f", zoomRatio)}x",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.secondary,
-          modifier = Modifier.padding(bottom = 4.dp),
-        )
-
-        IconButton(
-          onClick = onOpenSharePack,
-          modifier = Modifier.testTag("share_pack_rail_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Share,
-            contentDescription = "Share or import custom categories and items",
-            tint = MaterialTheme.colorScheme.tertiary,
-          )
-        }
-
-        if (hasPlacedItems) {
-          IconButton(
-            onClick = onClearStage,
-            modifier = Modifier.testTag("clear_stage_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.DeleteSweep,
-              contentDescription = "Clear all items from stage",
-              tint = Color(0xFFFF8A9B),
-            )
-          }
-        }
-      }
-    }
-
-    Surface(
-      color = Color(0xCC161422),
-      shape = RoundedCornerShape(18.dp),
-      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-    ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
-      ) {
-        IconButton(
-          onClick = onSwitchToCamera,
-          modifier = Modifier.testTag("mode_camera_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.CameraAlt,
-            contentDescription = "Live Camera Mode",
-            tint = if (stageMode == StageBackgroundMode.CAMERA) MaterialTheme.colorScheme.primary else Color(0xFFA09DB8),
-          )
-        }
-        IconButton(
-          onClick = onSwitchToDemo,
-          modifier = Modifier.testTag("mode_demo_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
-            contentDescription = "Demo Studio Mode",
-            tint = if (stageMode == StageBackgroundMode.DEMO) MaterialTheme.colorScheme.tertiary else Color(0xFFA09DB8),
-          )
-        }
-        IconButton(
-          onClick = onPickBackgroundPhoto,
-          modifier = Modifier.testTag("mode_bg_photo_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.AddPhotoAlternate,
-            contentDescription = "Upload Background Photo",
-            tint = if (stageMode == StageBackgroundMode.CUSTOM_PHOTO) MaterialTheme.colorScheme.secondary else Color(0xFFA09DB8),
-          )
-        }
-      }
-    }
-
     AnimatedVisibility(visible = showZoomSlider) {
       Surface(
         color = Color(0xDF161422),
@@ -426,6 +309,129 @@ fun StageUtilityRail(
                 )
               }
             }
+          }
+        }
+      }
+    }
+
+    Column(
+      horizontalAlignment = Alignment.End,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Surface(
+        color = Color(0xCC161422),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+        ) {
+          if (stageMode == StageBackgroundMode.CAMERA) {
+            IconButton(
+              onClick = onToggleCameraFacing,
+              modifier = Modifier.testTag("flip_camera_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.FlipCameraAndroid,
+                contentDescription = "Flip front or back camera",
+                tint = Color.White,
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onToggleViewport,
+            modifier = Modifier.testTag("viewport_toggle_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AspectRatio,
+              contentDescription = if (viewportMode == ViewportMode.FILL) "Switch to Wide Fit" else "Switch to Fill",
+              tint = if (viewportMode == ViewportMode.WIDE_FIT) MaterialTheme.colorScheme.tertiary else Color.White,
+            )
+          }
+
+          IconButton(
+            onClick = { showZoomSlider = !showZoomSlider },
+            modifier = Modifier.testTag("zoom_toggle_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ZoomIn,
+              contentDescription = "Toggle camera zoom controls",
+              tint = if (showZoomSlider || zoomRatio != 1.0f) MaterialTheme.colorScheme.secondary else Color.White,
+            )
+          }
+          Text(
+            text = "${String.format("%.1f", zoomRatio)}x",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.padding(bottom = 4.dp),
+          )
+
+          IconButton(
+            onClick = onOpenSharePack,
+            modifier = Modifier.testTag("share_pack_rail_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Share,
+              contentDescription = "Share or import custom categories and items",
+              tint = MaterialTheme.colorScheme.tertiary,
+            )
+          }
+
+          if (hasPlacedItems) {
+            IconButton(
+              onClick = onClearStage,
+              modifier = Modifier.testTag("clear_stage_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteSweep,
+                contentDescription = "Clear all items from stage",
+                tint = Color(0xFFFF8A9B),
+              )
+            }
+          }
+        }
+      }
+
+      Surface(
+        color = Color(0xCC161422),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+        ) {
+          IconButton(
+            onClick = onSwitchToCamera,
+            modifier = Modifier.testTag("mode_camera_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.CameraAlt,
+              contentDescription = "Live Camera Mode",
+              tint = if (stageMode == StageBackgroundMode.CAMERA) MaterialTheme.colorScheme.primary else Color(0xFFA09DB8),
+            )
+          }
+          IconButton(
+            onClick = onSwitchToDemo,
+            modifier = Modifier.testTag("mode_demo_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = "Demo Studio Mode",
+              tint = if (stageMode == StageBackgroundMode.DEMO) MaterialTheme.colorScheme.tertiary else Color(0xFFA09DB8),
+            )
+          }
+          IconButton(
+            onClick = onPickBackgroundPhoto,
+            modifier = Modifier.testTag("mode_bg_photo_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AddPhotoAlternate,
+              contentDescription = "Upload Background Photo",
+              tint = if (stageMode == StageBackgroundMode.CUSTOM_PHOTO) MaterialTheme.colorScheme.secondary else Color(0xFFA09DB8),
+            )
           }
         }
       }
@@ -510,116 +516,88 @@ fun SelectedItemInspector(
         }
       }
 
-      Spacer(modifier = Modifier.height(6.dp))
+      Spacer(modifier = Modifier.height(4.dp))
 
-      // Spacious, full-sized action strip + prominent Remove pill button
+      // Two balanced rows of full 48dp touch targets (never crowded or overlapping)
       Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f),
+        IconButton(
+          onClick = { onScaleDelta(-0.15f) },
+          modifier = Modifier.testTag("scale_down_button"),
         ) {
-          item {
-            IconButton(
-              onClick = { onScaleDelta(-0.15f) },
-              modifier = Modifier.testTag("scale_down_button"),
-            ) {
-              Icon(Icons.Rounded.Remove, contentDescription = "Shrink item", tint = Color.White)
-            }
-          }
-          item {
-            IconButton(
-              onClick = { onScaleDelta(0.15f) },
-              modifier = Modifier.testTag("scale_up_button"),
-            ) {
-              Icon(Icons.Rounded.Add, contentDescription = "Enlarge item", tint = Color.White)
-            }
-          }
-          item {
-            IconButton(
-              onClick = onRotate,
-              modifier = Modifier.testTag("rotate_button"),
-            ) {
-              Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
-            }
-          }
-          item {
-            IconButton(
-              onClick = onFlipHorizontal,
-              modifier = Modifier.testTag("flip_h_button"),
-            ) {
-              Icon(
-                Icons.Rounded.Flip,
-                contentDescription = "Flip horizontally",
-                tint = if (item.isFlippedH) MaterialTheme.colorScheme.secondary else Color.White,
-              )
-            }
-          }
-          item {
-            IconButton(
-              onClick = onDuplicate,
-              modifier = Modifier.testTag("duplicate_item_button"),
-            ) {
-              Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate item", tint = Color.White)
-            }
-          }
-          item {
-            IconButton(
-              onClick = onBringToFront,
-              modifier = Modifier.testTag("bring_front_button"),
-            ) {
-              Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
-            }
-          }
-          item {
-            IconButton(
-              onClick = onRecordPronunciation,
-              modifier = Modifier.testTag("inspector_record_voice_button"),
-            ) {
-              Icon(
-                Icons.Rounded.Mic,
-                contentDescription = "Record custom pronunciation",
-                tint = if (item.catalogItem.customAudioPath != null) {
-                  MaterialTheme.colorScheme.secondary
-                } else {
-                  MaterialTheme.colorScheme.tertiary
-                },
-              )
-            }
-          }
+          Icon(Icons.Rounded.Remove, contentDescription = "Shrink item", tint = Color.White)
         }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        // Large, unmistakable Remove button
-        Surface(
-          onClick = onDelete,
-          color = MaterialTheme.colorScheme.error,
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .testTag("delete_item_button"),
+        IconButton(
+          onClick = { onScaleDelta(0.15f) },
+          modifier = Modifier.testTag("scale_up_button"),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.DeleteOutline,
-              contentDescription = "Remove item from picture",
-              tint = Color.White,
-              modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "Remove",
-              style = MaterialTheme.typography.labelLarge,
-              color = Color.White,
-            )
-          }
+          Icon(Icons.Rounded.Add, contentDescription = "Enlarge item", tint = Color.White)
+        }
+        IconButton(
+          onClick = onRotate,
+          modifier = Modifier.testTag("rotate_button"),
+        ) {
+          Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
+        }
+        IconButton(
+          onClick = onFlipHorizontal,
+          modifier = Modifier.testTag("flip_h_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Flip,
+            contentDescription = "Flip horizontally",
+            tint = if (item.isFlippedH) MaterialTheme.colorScheme.secondary else Color.White,
+          )
+        }
+      }
+
+      Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        IconButton(
+          onClick = onDuplicate,
+          modifier = Modifier.testTag("duplicate_item_button"),
+        ) {
+          Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate item", tint = Color.White)
+        }
+        IconButton(
+          onClick = onBringToFront,
+          modifier = Modifier.testTag("bring_front_button"),
+        ) {
+          Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
+        }
+        IconButton(
+          onClick = onRecordPronunciation,
+          modifier = Modifier.testTag("inspector_record_voice_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Mic,
+            contentDescription = "Record custom pronunciation",
+            tint = if (item.catalogItem.customAudioPath != null) {
+              MaterialTheme.colorScheme.secondary
+            } else {
+              MaterialTheme.colorScheme.tertiary
+            },
+          )
+        }
+        IconButton(
+          onClick = onDelete,
+          colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.22f),
+            contentColor = Color(0xFFFF8A9B),
+          ),
+          modifier = Modifier.testTag("delete_item_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.DeleteOutline,
+            contentDescription = "Remove item from picture",
+            modifier = Modifier.size(24.dp),
+          )
         }
       }
     }
@@ -635,6 +613,7 @@ fun BottomStudioDock(
   isCapturing: Boolean,
   onSelectCategory: (String) -> Unit,
   onCreateCategoryClick: () -> Unit,
+  onManageCategoriesClick: () -> Unit,
   onOpenSharePacks: () -> Unit,
   onPlaceItem: (CatalogItem) -> Unit,
   onDeleteCustomItem: (CatalogItem) -> Unit,
@@ -643,8 +622,13 @@ fun BottomStudioDock(
   onOpenAddCustomItem: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val filteredItems = remember(catalogItems, selectedCategory) {
-    if (selectedCategory == "All") catalogItems else catalogItems.filter { it.category == selectedCategory }
+  val activeCategoryNames = remember(categories) { categories.map { it.name }.toSet() }
+  val filteredItems = remember(catalogItems, selectedCategory, activeCategoryNames) {
+    if (selectedCategory == "All") {
+      if (activeCategoryNames.isEmpty()) catalogItems else catalogItems.filter { it.category in activeCategoryNames }
+    } else {
+      catalogItems.filter { it.category == selectedCategory }
+    }
   }
   val shutterScale by animateFloatAsState(
     targetValue = if (isCapturing) 0.86f else 1f,
@@ -697,6 +681,17 @@ fun BottomStudioDock(
             leadingIcon = {
               Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             },
+          )
+        }
+        item(key = "cat_manage") {
+          FilterChip(
+            selected = false,
+            onClick = onManageCategoriesClick,
+            label = { Text("Manage") },
+            leadingIcon = {
+              Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+            modifier = Modifier.testTag("manage_categories_chip"),
           )
         }
         item(key = "cat_share") {
@@ -891,12 +886,12 @@ private fun CatalogItemTile(
 
       if (onDeleteCustom != null) {
         Box(
-          contentAlignment = Alignment.Center,
+          contentAlignment = Alignment.TopEnd,
           modifier = Modifier
             .align(Alignment.TopEnd)
             .minimumInteractiveComponentSize()
             .clickable(onClick = onDeleteCustom)
-            .padding(2.dp),
+            .padding(5.dp),
         ) {
           Icon(
             imageVector = Icons.Rounded.Close,
