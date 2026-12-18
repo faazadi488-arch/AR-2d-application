@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">AR 2D Studio</string>
+    <string name="studio_byline">Made by Ali Azadi</string>
+    <string name="demo_mode_label">Try Demo Mode</string>
+    <string name="upload_background_label">Upload Background Photo</string>
+    <string name="camera_permission_title">Camera Access Needed</string>
+    <string name="camera_permission_body">Enable the camera to place 2D English vocabulary items in your space, or explore right away with Demo Mode or your own photo.</string>
+    <string name="enable_camera_cta">Enable Camera</string>
+    <string name="speak_sentence_label">Read Scene</string>
+    <string name="add_image_title">Add Custom Item</string>
+    <string name="gallery_title">Photo Gallery</string>
+    <string name="photo_preview_title">Photo Booth Capture</string>
+    <string name="speak_out_loud">Speak Out Loud</string>
+    <string name="save_to_device">Download PNG</string>
+</resources>

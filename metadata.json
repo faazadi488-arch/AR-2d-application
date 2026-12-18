@@ -1,0 +1,6 @@
+{
+  "name": "AR 2D Studio",
+  "description": "2D AR English vocabulary and photo-booth studio made by Ali Azadi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

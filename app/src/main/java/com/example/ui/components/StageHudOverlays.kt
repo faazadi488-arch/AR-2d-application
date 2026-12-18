@@ -1,0 +1,801 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FlipCameraAndroid
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.CategoryEntity
+import com.example.data.model.CatalogItem
+import com.example.data.model.ColorSwatch
+import com.example.data.model.PlacedItem
+import com.example.data.model.StageBackgroundMode
+import com.example.data.model.StudioColors
+import com.example.data.model.ViewportMode
+import com.example.data.model.VocabularySentenceBuilder
+import com.example.graphics.BitmapUtils
+import com.example.graphics.ItemArtworkRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun TopVocabularyBanner(
+  selectedItem: PlacedItem?,
+  placedItems: List<PlacedItem>,
+  isSpeaking: Boolean,
+  onSpeakBanner: () -> Unit,
+  onSpeakScene: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val pulseTransition = rememberInfiniteTransition(label = "speakPulse")
+  val pulseScale by pulseTransition.animateFloat(
+    initialValue = 1f,
+    targetValue = if (isSpeaking) 1.15f else 1f,
+    animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse),
+    label = "pulseScale",
+  )
+
+  val primaryText = selectedItem?.vocabularyPhrase()
+    ?: if (placedItems.isEmpty()) "Tap an item below to place" else "${placedItems.size} items on stage"
+  val subtitleText = if (placedItems.isNotEmpty()) {
+    VocabularySentenceBuilder.buildSceneSentence(placedItems)
+  } else {
+    "${stringResource(R.string.app_name)} • ${stringResource(R.string.studio_byline)}"
+  }
+
+  Surface(
+    color = Color(0xCC161422),
+    shape = RoundedCornerShape(22.dp),
+    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+    tonalElevation = 6.dp,
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+      FilledIconButton(
+        onClick = onSpeakBanner,
+        colors = IconButtonDefaults.filledIconButtonColors(
+          containerColor = if (isSpeaking) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+          contentColor = Color.White,
+        ),
+        modifier = Modifier
+          .scale(pulseScale)
+          .testTag("speak_banner_button"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+          contentDescription = "Speak vocabulary phrase",
+        )
+      }
+
+      Spacer(modifier = Modifier.width(12.dp))
+
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .clickable(onClick = onSpeakBanner),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = primaryText,
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (selectedItem?.catalogItem?.customAudioPath != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+              imageVector = Icons.Rounded.Mic,
+              contentDescription = "Custom voice clip",
+              tint = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+        Text(
+          text = subtitleText,
+          style = MaterialTheme.typography.labelMedium,
+          color = Color(0xFFCBC8DE),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (placedItems.isNotEmpty()) {
+        Spacer(modifier = Modifier.width(6.dp))
+        Surface(
+          onClick = onSpeakScene,
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("read_scene_button"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.RecordVoiceOver,
+              contentDescription = "Read full sentence",
+              tint = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = stringResource(R.string.speak_sentence_label),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun StageUtilityRail(
+  stageMode: StageBackgroundMode,
+  viewportMode: ViewportMode,
+  zoomRatio: Float,
+  onToggleCameraFacing: () -> Unit,
+  onToggleViewport: () -> Unit,
+  onZoomChange: (Float) -> Unit,
+  onSwitchToCamera: () -> Unit,
+  onSwitchToDemo: () -> Unit,
+  onPickBackgroundPhoto: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var showZoomSlider by remember { mutableStateOf(false) }
+
+  Column(
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = modifier,
+  ) {
+    Surface(
+      color = Color(0xCC161422),
+      shape = RoundedCornerShape(20.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+      ) {
+        if (stageMode == StageBackgroundMode.CAMERA) {
+          IconButton(
+            onClick = onToggleCameraFacing,
+            modifier = Modifier.testTag("flip_camera_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FlipCameraAndroid,
+              contentDescription = "Flip front or back camera",
+              tint = Color.White,
+            )
+          }
+        }
+
+        IconButton(
+          onClick = onToggleViewport,
+          modifier = Modifier.testTag("viewport_toggle_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AspectRatio,
+            contentDescription = if (viewportMode == ViewportMode.FILL) "Switch to Wide Fit" else "Switch to Fill",
+            tint = if (viewportMode == ViewportMode.WIDE_FIT) MaterialTheme.colorScheme.tertiary else Color.White,
+          )
+        }
+
+        IconButton(
+          onClick = { showZoomSlider = !showZoomSlider },
+          modifier = Modifier.testTag("zoom_toggle_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ZoomIn,
+            contentDescription = "Toggle camera zoom controls",
+            tint = if (showZoomSlider || zoomRatio != 1.0f) MaterialTheme.colorScheme.secondary else Color.White,
+          )
+        }
+        Text(
+          text = "${String.format("%.1f", zoomRatio)}x",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.secondary,
+          modifier = Modifier.padding(bottom = 6.dp),
+        )
+      }
+    }
+
+    // Mode switcher chips (Camera / Demo / Photo)
+    Surface(
+      color = Color(0xCC161422),
+      shape = RoundedCornerShape(18.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+      ) {
+        IconButton(
+          onClick = onSwitchToCamera,
+          modifier = Modifier.testTag("mode_camera_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.CameraAlt,
+            contentDescription = "Live Camera Mode",
+            tint = if (stageMode == StageBackgroundMode.CAMERA) MaterialTheme.colorScheme.primary else Color(0xFFA09DB8),
+          )
+        }
+        IconButton(
+          onClick = onSwitchToDemo,
+          modifier = Modifier.testTag("mode_demo_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = "Demo Studio Mode",
+            tint = if (stageMode == StageBackgroundMode.DEMO) MaterialTheme.colorScheme.tertiary else Color(0xFFA09DB8),
+          )
+        }
+        IconButton(
+          onClick = onPickBackgroundPhoto,
+          modifier = Modifier.testTag("mode_bg_photo_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AddPhotoAlternate,
+            contentDescription = "Upload Background Photo",
+            tint = if (stageMode == StageBackgroundMode.CUSTOM_PHOTO) MaterialTheme.colorScheme.secondary else Color(0xFFA09DB8),
+          )
+        }
+      }
+    }
+
+    AnimatedVisibility(visible = showZoomSlider) {
+      Surface(
+        color = Color(0xDF161422),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = Modifier.width(210.dp),
+      ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Zoom", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            Text(
+              "${String.format("%.1f", zoomRatio)}x",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.secondary,
+            )
+          }
+          Slider(
+            value = zoomRatio,
+            onValueChange = onZoomChange,
+            valueRange = 0.5f..3.0f,
+            colors = SliderDefaults.colors(
+              thumbColor = MaterialTheme.colorScheme.secondary,
+              activeTrackColor = MaterialTheme.colorScheme.secondary,
+            ),
+          )
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            listOf(0.5f, 1.0f, 2.0f, 3.0f).forEach { preset ->
+              Surface(
+                onClick = { onZoomChange(preset) },
+                color = if (kotlin.math.abs(zoomRatio - preset) < 0.1f) {
+                  MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                } else {
+                  Color.White.copy(alpha = 0.08f)
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.minimumInteractiveComponentSize(),
+              ) {
+                Text(
+                  text = "${preset}x",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = Color.White,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun SelectedItemInspector(
+  item: PlacedItem,
+  onSelectColor: (ColorSwatch) -> Unit,
+  onScaleDelta: (Float) -> Unit,
+  onRotate: () -> Unit,
+  onFlipHorizontal: () -> Unit,
+  onBringToFront: () -> Unit,
+  onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val swatches = remember(item.catalogItem.isCustom) {
+    if (item.catalogItem.isCustom) listOf(StudioColors.Natural) + StudioColors.palette else StudioColors.palette
+  }
+
+  Surface(
+    color = Color(0xDC181625),
+    shape = RoundedCornerShape(20.dp),
+    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+      // Color palette row + active color label
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Text(
+            text = item.colorSwatch.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          items(swatches, key = { it.id }) { swatch ->
+            val isActive = swatch.id == item.colorSwatch.id
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .clickable { onSelectColor(swatch) }
+                .padding(6.dp)
+                .testTag("color_swatch_${swatch.id}"),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(26.dp)
+                  .clip(CircleShape)
+                  .background(
+                    if (swatch.isNatural) {
+                      Brush.linearGradient(
+                        listOf(Color(0xFFFF6B4A), Color(0xFFFACC15), Color(0xFF2DD4BF))
+                      )
+                    } else {
+                      Brush.linearGradient(listOf(swatch.composeColor, swatch.composeColor))
+                    }
+                  )
+                  .border(
+                    width = if (isActive) 2.5.dp else 1.dp,
+                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.35f),
+                    shape = CircleShape,
+                  ),
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      // Transform & layer action buttons (all >= 48dp touch targets)
+      Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        IconButton(
+          onClick = { onScaleDelta(-0.15f) },
+          modifier = Modifier.testTag("scale_down_button"),
+        ) {
+          Icon(Icons.Rounded.Remove, contentDescription = "Shrink item", tint = Color.White)
+        }
+        IconButton(
+          onClick = { onScaleDelta(0.15f) },
+          modifier = Modifier.testTag("scale_up_button"),
+        ) {
+          Icon(Icons.Rounded.Add, contentDescription = "Enlarge item", tint = Color.White)
+        }
+        IconButton(
+          onClick = onRotate,
+          modifier = Modifier.testTag("rotate_button"),
+        ) {
+          Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
+        }
+        IconButton(
+          onClick = onFlipHorizontal,
+          modifier = Modifier.testTag("flip_h_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Flip,
+            contentDescription = "Flip horizontally",
+            tint = if (item.isFlippedH) MaterialTheme.colorScheme.secondary else Color.White,
+          )
+        }
+        IconButton(
+          onClick = onBringToFront,
+          modifier = Modifier.testTag("bring_front_button"),
+        ) {
+          Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
+        }
+        IconButton(
+          onClick = onDelete,
+          modifier = Modifier.testTag("delete_item_button"),
+        ) {
+          Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = MaterialTheme.colorScheme.error)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun BottomStudioDock(
+  categories: List<CategoryEntity>,
+  selectedCategory: String,
+  catalogItems: List<CatalogItem>,
+  galleryCount: Int,
+  isCapturing: Boolean,
+  onSelectCategory: (String) -> Unit,
+  onCreateCategoryClick: () -> Unit,
+  onPlaceItem: (CatalogItem) -> Unit,
+  onDeleteCustomItem: (CatalogItem) -> Unit,
+  onOpenGallery: () -> Unit,
+  onShutterCapture: () -> Unit,
+  onOpenAddCustomItem: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val filteredItems = remember(catalogItems, selectedCategory) {
+    if (selectedCategory == "All") catalogItems else catalogItems.filter { it.category == selectedCategory }
+  }
+  val shutterScale by animateFloatAsState(
+    targetValue = if (isCapturing) 0.86f else 1f,
+    animationSpec = spring(),
+    label = "shutterScale",
+  )
+
+  Surface(
+    color = Color(0xE014121E),
+    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 10.dp, bottom = 12.dp),
+    ) {
+      // Category filter strip
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        item(key = "cat_All") {
+          FilterChip(
+            selected = selectedCategory == "All",
+            onClick = { onSelectCategory("All") },
+            label = { Text("All") },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = MaterialTheme.colorScheme.primary,
+              selectedLabelColor = Color.White,
+            ),
+          )
+        }
+        items(categories, key = { it.name }) { cat ->
+          FilterChip(
+            selected = selectedCategory == cat.name,
+            onClick = { onSelectCategory(cat.name) },
+            label = { Text(cat.name) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = MaterialTheme.colorScheme.primary,
+              selectedLabelColor = Color.White,
+            ),
+          )
+        }
+        item(key = "cat_add") {
+          FilterChip(
+            selected = false,
+            onClick = onCreateCategoryClick,
+            label = { Text("+ Category") },
+            leadingIcon = {
+              Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      // 2D Item Catalog strip
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        items(filteredItems, key = { it.id }) { item ->
+          CatalogItemTile(
+            item = item,
+            onClick = { onPlaceItem(item) },
+            onDeleteCustom = if (item.isCustom) { { onDeleteCustomItem(item) } } else null,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Photo Booth action row: Gallery | Shutter | Add Custom Image
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp),
+      ) {
+        Surface(
+          onClick = onOpenGallery,
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("open_gallery_button"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+          ) {
+            BadgedBox(
+              badge = {
+                if (galleryCount > 0) {
+                  Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                    Text(galleryCount.toString())
+                  }
+                }
+              }
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = "Photo Gallery",
+                tint = Color.White,
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Gallery", style = MaterialTheme.typography.labelLarge, color = Color.White)
+          }
+        }
+
+        // Circular Photo Booth Shutter Button
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(68.dp)
+            .scale(shutterScale)
+            .clip(CircleShape)
+            .border(3.5.dp, Color.White, CircleShape)
+            .padding(5.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(enabled = !isCapturing, onClick = onShutterCapture)
+            .testTag("shutter_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.CameraAlt,
+            contentDescription = "Take AR Photo",
+            tint = Color.White,
+            modifier = Modifier.size(28.dp),
+          )
+        }
+
+        Surface(
+          onClick = onOpenAddCustomItem,
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("add_image_button"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AddPhotoAlternate,
+              contentDescription = "Add Custom 2D Item",
+              tint = MaterialTheme.colorScheme.secondary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Add Item",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CatalogItemTile(
+  item: CatalogItem,
+  onClick: () -> Unit,
+  onDeleteCustom: (() -> Unit)?,
+) {
+  val thumb by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = item.id) {
+    value = withContext(Dispatchers.Default) {
+      if (item.builtInKey != null) {
+        val hex = StudioColors.findById(item.defaultColorId).colorHex
+        ItemArtworkRenderer.getBuiltInBitmap(item.builtInKey, hex, 160)
+      } else if (item.customImagePath != null) {
+        BitmapUtils.loadBitmapFromFile(item.customImagePath)
+      } else {
+        null
+      }
+    }
+  }
+
+  Surface(
+    onClick = onClick,
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+    shape = RoundedCornerShape(16.dp),
+    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+    modifier = Modifier
+      .width(78.dp)
+      .testTag("catalog_item_${item.id}"),
+  ) {
+    Box {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 6.dp, vertical = 8.dp),
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.size(46.dp),
+        ) {
+          val bmp = thumb
+          if (bmp != null) {
+            Image(
+              bitmap = bmp.asImageBitmap(),
+              contentDescription = item.name,
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(44.dp),
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = item.name,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = Color.White,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (item.customAudioPath != null) {
+        Icon(
+          imageVector = Icons.Rounded.Mic,
+          contentDescription = "Has custom voice clip",
+          tint = MaterialTheme.colorScheme.secondary,
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(5.dp)
+            .size(13.dp),
+        )
+      }
+
+      if (onDeleteCustom != null) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onDeleteCustom)
+            .padding(2.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = "Delete custom item",
+            tint = Color(0xFFFF8A9B),
+            modifier = Modifier.size(14.dp),
+          )
+        }
+      }
+    }
+  }
+}

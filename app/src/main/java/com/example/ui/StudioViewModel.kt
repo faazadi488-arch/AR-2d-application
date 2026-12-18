@@ -1,0 +1,467 @@
+package com.example.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.R
+import com.example.audio.SpeechAudioManager
+import com.example.data.local.CategoryEntity
+import com.example.data.local.GalleryPhotoEntity
+import com.example.data.local.StudioDatabase
+import com.example.data.local.StudioRepository
+import com.example.data.model.BuiltInCatalog
+import com.example.data.model.CatalogItem
+import com.example.data.model.ColorSwatch
+import com.example.data.model.PlacedItem
+import com.example.data.model.StageBackgroundMode
+import com.example.data.model.StudioColors
+import com.example.data.model.ViewportMode
+import com.example.data.model.VocabularySentenceBuilder
+import com.example.graphics.BitmapUtils
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class StudioViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val appContext = application.applicationContext
+  private val repository = StudioRepository(StudioDatabase.getInstance(appContext).studioDao())
+  val audioManager = SpeechAudioManager(appContext)
+
+  val categories: StateFlow<List<CategoryEntity>> =
+    repository.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val galleryPhotos: StateFlow<List<GalleryPhotoEntity>> =
+    repository.galleryPhotos.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val catalogItems: StateFlow<List<CatalogItem>> =
+    repository.customCatalogItems
+      .combine(MutableStateFlow(BuiltInCatalog.items)) { custom, builtIn ->
+        custom + builtIn
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BuiltInCatalog.items)
+
+  private val _selectedCategory = MutableStateFlow("All")
+  val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+  private val _placedItems = MutableStateFlow<List<PlacedItem>>(emptyList())
+  val placedItems: StateFlow<List<PlacedItem>> = _placedItems.asStateFlow()
+
+  private val _selectedInstanceId = MutableStateFlow<String?>(null)
+  val selectedInstanceId: StateFlow<String?> = _selectedInstanceId.asStateFlow()
+
+  val selectedPlacedItem: StateFlow<PlacedItem?> =
+    combine(_placedItems, _selectedInstanceId) { items, selId ->
+      items.firstOrNull { it.instanceId == selId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+  private val _stageBackgroundMode = MutableStateFlow(StageBackgroundMode.CAMERA)
+  val stageBackgroundMode: StateFlow<StageBackgroundMode> = _stageBackgroundMode.asStateFlow()
+
+  private val _customBackgroundBitmap = MutableStateFlow<Bitmap?>(null)
+  val customBackgroundBitmap: StateFlow<Bitmap?> = _customBackgroundBitmap.asStateFlow()
+
+  private val _useFrontCamera = MutableStateFlow(false)
+  val useFrontCamera: StateFlow<Boolean> = _useFrontCamera.asStateFlow()
+
+  private val _zoomRatio = MutableStateFlow(1.0f)
+  val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
+
+  private val _hardwareMinZoom = MutableStateFlow(1.0f)
+  val hardwareMinZoom: StateFlow<Float> = _hardwareMinZoom.asStateFlow()
+
+  private val _hardwareMaxZoom = MutableStateFlow(3.0f)
+  val hardwareMaxZoom: StateFlow<Float> = _hardwareMaxZoom.asStateFlow()
+
+  private val _viewportMode = MutableStateFlow(ViewportMode.FILL)
+  val viewportMode: StateFlow<ViewportMode> = _viewportMode.asStateFlow()
+
+  private val _lastCapturedPhoto = MutableStateFlow<GalleryPhotoEntity?>(null)
+  val lastCapturedPhoto: StateFlow<GalleryPhotoEntity?> = _lastCapturedPhoto.asStateFlow()
+
+  private val _isCapturing = MutableStateFlow(false)
+  val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
+
+  private val _statusMessage = MutableStateFlow<String?>(null)
+  val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+  val isSpeaking: StateFlow<Boolean> = audioManager.isSpeaking
+
+  private val demoBitmap: Bitmap by lazy {
+    BitmapFactory.decodeResource(appContext.resources, R.drawable.img_demo_studio)
+  }
+
+  init {
+    viewModelScope.launch {
+      repository.ensureDefaultCategories()
+    }
+  }
+
+  fun selectCategory(category: String) {
+    _selectedCategory.value = category
+  }
+
+  fun setStageBackgroundMode(mode: StageBackgroundMode) {
+    _stageBackgroundMode.value = mode
+  }
+
+  fun toggleCameraFacing() {
+    _useFrontCamera.update { !it }
+  }
+
+  fun updateHardwareZoomRange(minZoom: Float, maxZoom: Float) {
+    _hardwareMinZoom.value = minZoom.coerceAtLeast(0.5f)
+    _hardwareMaxZoom.value = maxZoom.coerceAtLeast(minZoom)
+  }
+
+  fun setZoomRatio(zoom: Float) {
+    _zoomRatio.value = zoom.coerceIn(0.5f, 3.0f)
+  }
+
+  fun toggleViewportMode() {
+    _viewportMode.update {
+      if (it == ViewportMode.FILL) ViewportMode.WIDE_FIT else ViewportMode.FILL
+    }
+  }
+
+  fun loadBackgroundPhoto(uri: Uri) {
+    viewModelScope.launch {
+      val bmp = withContext(Dispatchers.IO) {
+        BitmapUtils.loadSampledBitmap(appContext, uri, maxDimension = 1440)
+      }
+      if (bmp != null) {
+        _customBackgroundBitmap.value = bmp
+        _stageBackgroundMode.value = StageBackgroundMode.CUSTOM_PHOTO
+        _statusMessage.value = "Background photo loaded"
+      } else {
+        _statusMessage.value = "Could not load selected photo"
+      }
+    }
+  }
+
+  fun getDemoBackgroundBitmap(): Bitmap = demoBitmap
+
+  fun addItemToStage(item: CatalogItem) {
+    val current = _placedItems.value
+    val nextZ = (current.maxOfOrNull { it.zIndex } ?: 0) + 1
+    // Gentle stagger so multiple added items don't overlap identically
+    val staggerIndex = current.size % 5
+    val offsetX = (staggerIndex - 2) * 0.05f
+    val offsetY = ((staggerIndex % 3) - 1) * 0.06f
+    val placed = PlacedItem(
+      instanceId = UUID.randomUUID().toString(),
+      catalogItem = item,
+      normX = offsetX,
+      normY = offsetY,
+      scale = 1.0f,
+      rotationDeg = 0f,
+      isFlippedH = false,
+      colorSwatch = StudioColors.findById(item.defaultColorId),
+      zIndex = nextZ,
+    )
+    _placedItems.value = current + placed
+    _selectedInstanceId.value = placed.instanceId
+    audioManager.speakPlacedItem(placed)
+  }
+
+  fun selectPlacedItem(instanceId: String?, speak: Boolean = true) {
+    _selectedInstanceId.value = instanceId
+    if (speak && instanceId != null) {
+      _placedItems.value.firstOrNull { it.instanceId == instanceId }?.let {
+        audioManager.speakPlacedItem(it)
+      }
+    }
+  }
+
+  fun transformPlacedItem(
+    instanceId: String,
+    deltaNormX: Float,
+    deltaNormY: Float,
+    zoomFactor: Float,
+    rotationDelta: Float,
+  ) {
+    _placedItems.update { list ->
+      list.map { item ->
+        if (item.instanceId == instanceId) {
+          item.copy(
+            normX = (item.normX + deltaNormX).coerceIn(-0.48f, 0.48f),
+            normY = (item.normY + deltaNormY).coerceIn(-0.48f, 0.48f),
+            scale = (item.scale * zoomFactor).coerceIn(0.3f, 3.2f),
+            rotationDeg = (item.rotationDeg + rotationDelta) % 360f,
+          )
+        } else {
+          item
+        }
+      }
+    }
+  }
+
+  fun adjustSelectedScale(delta: Float) {
+    val selId = _selectedInstanceId.value ?: return
+    _placedItems.update { list ->
+      list.map { item ->
+        if (item.instanceId == selId) {
+          item.copy(scale = (item.scale + delta).coerceIn(0.3f, 3.2f))
+        } else {
+          item
+        }
+      }
+    }
+  }
+
+  fun rotateSelectedBy(degrees: Float) {
+    val selId = _selectedInstanceId.value ?: return
+    _placedItems.update { list ->
+      list.map { item ->
+        if (item.instanceId == selId) {
+          item.copy(rotationDeg = (item.rotationDeg + degrees) % 360f)
+        } else {
+          item
+        }
+      }
+    }
+  }
+
+  fun flipSelectedHorizontal() {
+    val selId = _selectedInstanceId.value ?: return
+    _placedItems.update { list ->
+      list.map { item ->
+        if (item.instanceId == selId) item.copy(isFlippedH = !item.isFlippedH) else item
+      }
+    }
+  }
+
+  fun bringSelectedToFront() {
+    val selId = _selectedInstanceId.value ?: return
+    _placedItems.update { list ->
+      val maxZ = (list.maxOfOrNull { it.zIndex } ?: 0) + 1
+      list.map { item ->
+        if (item.instanceId == selId) item.copy(zIndex = maxZ) else item
+      }
+    }
+  }
+
+  fun deleteSelectedItem() {
+    val selId = _selectedInstanceId.value ?: return
+    val remaining = _placedItems.value.filterNot { it.instanceId == selId }
+    _placedItems.value = remaining
+    _selectedInstanceId.value = remaining.maxByOrNull { it.zIndex }?.instanceId
+  }
+
+  fun clearStage() {
+    _placedItems.value = emptyList()
+    _selectedInstanceId.value = null
+  }
+
+  fun setSelectedColor(swatch: ColorSwatch) {
+    val selId = _selectedInstanceId.value ?: return
+    var updatedItem: PlacedItem? = null
+    _placedItems.update { list ->
+      list.map { item ->
+        if (item.instanceId == selId) {
+          item.copy(colorSwatch = swatch).also { updatedItem = it }
+        } else {
+          item
+        }
+      }
+    }
+    updatedItem?.let { audioManager.speakText(it.vocabularyPhrase()) }
+  }
+
+  fun speakBannerPhrase() {
+    val sel = selectedPlacedItem.value
+    if (sel != null) {
+      audioManager.speakPlacedItem(sel)
+    } else {
+      speakFullSceneSentence()
+    }
+  }
+
+  fun speakFullSceneSentence() {
+    val sentence = VocabularySentenceBuilder.buildSceneSentence(_placedItems.value)
+    audioManager.speakText(sentence)
+  }
+
+  fun speakSentence(sentence: String) {
+    audioManager.speakText(sentence)
+  }
+
+  fun capturePhotoBooth(
+    cameraBitmap: Bitmap?,
+    stageSize: IntSize,
+    digitalZoomScale: Float,
+  ) {
+    if (_isCapturing.value) return
+    val itemsSnapshot = _placedItems.value
+    val bgBitmap = when (_stageBackgroundMode.value) {
+      StageBackgroundMode.CAMERA -> cameraBitmap ?: demoBitmap
+      StageBackgroundMode.DEMO -> demoBitmap
+      StageBackgroundMode.CUSTOM_PHOTO -> _customBackgroundBitmap.value ?: demoBitmap
+    }
+    val modeSnapshot = _viewportMode.value
+    val effectiveDigitalZoom = if (_stageBackgroundMode.value == StageBackgroundMode.CAMERA) {
+      digitalZoomScale
+    } else {
+      _zoomRatio.value
+    }
+
+    _isCapturing.value = true
+    viewModelScope.launch {
+      val savedPhoto = withContext(Dispatchers.Default) {
+        val composited = BitmapUtils.compositeScene(
+          background = bgBitmap,
+          stageSize = stageSize,
+          viewportMode = modeSnapshot,
+          digitalZoomScale = effectiveDigitalZoom,
+          placedItems = itemsSnapshot,
+        )
+        val filename = "ar2d_${System.currentTimeMillis()}.png"
+        val path = BitmapUtils.savePngToAppFiles(appContext, composited, "gallery", filename)
+        val sentence = VocabularySentenceBuilder.buildSceneSentence(itemsSnapshot)
+        val summary = if (itemsSnapshot.isEmpty()) {
+          "Empty scene"
+        } else {
+          itemsSnapshot.joinToString(" • ") { it.vocabularyPhrase() }
+        }
+        val id = repository.saveGalleryPhoto(
+          imagePath = path,
+          sentence = sentence,
+          itemSummary = summary,
+          itemCount = itemsSnapshot.size,
+        )
+        GalleryPhotoEntity(
+          id = id,
+          imagePath = path,
+          sentence = sentence,
+          itemSummary = summary,
+          itemCount = itemsSnapshot.size,
+        )
+      }
+      _lastCapturedPhoto.value = savedPhoto
+      _isCapturing.value = false
+    }
+  }
+
+  fun openPhotoPreview(photo: GalleryPhotoEntity) {
+    _lastCapturedPhoto.value = photo
+  }
+
+  fun dismissCapturedPreview() {
+    _lastCapturedPhoto.value = null
+  }
+
+  fun exportPhotoToDevice(photo: GalleryPhotoEntity) {
+    viewModelScope.launch {
+      val result = withContext(Dispatchers.IO) {
+        val name = "AR2DStudio_${photo.createdAt}.png"
+        BitmapUtils.exportPngToMediaStore(appContext, photo.imagePath, name)
+      }
+      _statusMessage.value = if (result.isSuccess) {
+        "Saved to Pictures/AR 2D Studio"
+      } else {
+        "Unable to save photo to device gallery"
+      }
+    }
+  }
+
+  fun deleteGalleryPhoto(photo: GalleryPhotoEntity) {
+    viewModelScope.launch {
+      repository.deleteGalleryPhoto(photo)
+      if (_lastCapturedPhoto.value?.id == photo.id) {
+        _lastCapturedPhoto.value = null
+      }
+      _statusMessage.value = "Photo removed from gallery"
+    }
+  }
+
+  fun addCategory(name: String) {
+    viewModelScope.launch {
+      repository.addCategory(name)
+      _selectedCategory.value = name.trim()
+    }
+  }
+
+  fun deleteCustomCategory(name: String) {
+    viewModelScope.launch {
+      repository.deleteCustomCategory(name)
+      if (_selectedCategory.value == name) {
+        _selectedCategory.value = "All"
+      }
+    }
+  }
+
+  fun saveCustomItem(
+    name: String,
+    category: String,
+    bitmap: Bitmap,
+    recordedTempFile: File?,
+  ) {
+    viewModelScope.launch {
+      val newCatalogItem = withContext(Dispatchers.IO) {
+        val stamp = System.currentTimeMillis()
+        val imagePath = BitmapUtils.savePngToAppFiles(
+          appContext,
+          bitmap,
+          "custom_items",
+          "item_$stamp.png",
+        )
+        var finalAudioPath: String? = null
+        if (recordedTempFile != null && recordedTempFile.exists() && recordedTempFile.length() > 0L) {
+          val audioDir = File(appContext.filesDir, "custom_audio").apply { mkdirs() }
+          val dest = File(audioDir, "voice_$stamp.m4a")
+          recordedTempFile.copyTo(dest, overwrite = true)
+          recordedTempFile.delete()
+          finalAudioPath = dest.absolutePath
+        }
+        val dbId = repository.addCustomItem(
+          name = name,
+          category = category,
+          imagePath = imagePath,
+          audioPath = finalAudioPath,
+        )
+        CatalogItem(
+          id = "custom_$dbId",
+          name = name.trim(),
+          category = category.trim(),
+          customImagePath = imagePath,
+          customAudioPath = finalAudioPath,
+          defaultColorId = "natural",
+          customDbId = dbId,
+        )
+      }
+      _selectedCategory.value = category.trim()
+      addItemToStage(newCatalogItem)
+      _statusMessage.value = "Added \"${name.trim()}\" to $category"
+    }
+  }
+
+  fun deleteCustomItem(item: CatalogItem) {
+    viewModelScope.launch {
+      repository.deleteCustomItem(item)
+      _placedItems.update { list -> list.filterNot { it.catalogItem.id == item.id } }
+      _statusMessage.value = "Deleted ${item.name}"
+    }
+  }
+
+  fun clearStatusMessage() {
+    _statusMessage.value = null
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    audioManager.release()
+  }
+}
