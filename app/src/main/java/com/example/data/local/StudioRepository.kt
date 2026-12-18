@@ -94,6 +94,7 @@ class StudioRepository(private val dao: StudioDao) {
     sentence: String,
     itemSummary: String,
     itemCount: Int,
+    itemSequence: String = "",
   ): Long {
     return dao.insertGalleryPhoto(
       GalleryPhotoEntity(
@@ -101,6 +102,7 @@ class StudioRepository(private val dao: StudioDao) {
         sentence = sentence,
         itemSummary = itemSummary,
         itemCount = itemCount,
+        itemSequence = itemSequence,
       )
     )
   }

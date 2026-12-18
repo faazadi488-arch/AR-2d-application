@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroidSize
@@ -15,10 +17,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -26,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,6 +63,7 @@ fun InteractiveStageLayer(
   stageSize: IntSize,
   onSelectItem: (String?) -> Unit,
   onTransformItem: (instanceId: String, deltaNormX: Float, deltaNormY: Float, zoomFactor: Float, rotationDelta: Float) -> Unit,
+  onRemoveItem: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -74,11 +83,9 @@ fun InteractiveStageLayer(
   Box(
     modifier = modifier
       .fillMaxSize()
-      // Single-finger tap on empty background deselects
       .pointerInput(Unit) {
         detectTapGestures { onSelectItem(null) }
       }
-      // Two-finger pinch & twist anywhere on stage also manipulates the selected item comfortably
       .pointerInput(Unit) {
         awaitEachGesture {
           awaitFirstDown(requireUnconsumed = false)
@@ -145,7 +152,6 @@ fun InteractiveStageLayer(
 
       val centerOffsetX = (item.normX * stageSize.width).roundToInt()
       val centerOffsetY = (item.normY * stageSize.height).roundToInt()
-      // Untransformed generous touch container so 2-finger pinch & twist work cleanly regardless of scale/flip/rotation
       val touchBoxDp = max(baseSizeDp * item.scale + 48.dp, 188.dp)
 
       Box(
@@ -157,7 +163,7 @@ fun InteractiveStageLayer(
           .size(touchBoxDp)
           .pointerInput(item.instanceId) {
             awaitEachGesture {
-              val down = awaitFirstDown(requireUnconsumed = false)
+              awaitFirstDown(requireUnconsumed = false)
               var moved = false
               var zoomAccum = 1f
               var rotationAccum = 0f
@@ -207,7 +213,6 @@ fun InteractiveStageLayer(
                     }
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                   } else if (!event.changes.any { it.pressed }) {
-                    // Quick tap completed without drag/pinch: consume up so parent background doesn't deselect
                     event.changes.forEach { it.consume() }
                     onSelect(item.instanceId)
                   }
@@ -217,7 +222,6 @@ fun InteractiveStageLayer(
           }
           .testTag("placed_item_${item.catalogItem.id}"),
       ) {
-        // Inner visual box receives scale, rotation, and horizontal flip WITHOUT distorting pointerInput coordinates
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -253,8 +257,8 @@ fun InteractiveStageLayer(
         }
       }
 
-      // Non-flipped selection badge anchored cleanly above the item
       if (isSelected) {
+        // Vocabulary label pill
         Surface(
           color = Color(0xD9161422),
           shape = RoundedCornerShape(50),
@@ -274,6 +278,40 @@ fun InteractiveStageLayer(
             color = MaterialTheme.colorScheme.tertiary,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
+        }
+
+        // Large, prominent 48dp touch-target Remove button at the top-right corner of the item
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .align(Alignment.Center)
+            .zIndex(item.zIndex + 0.8f)
+            .offset {
+              val halfW = with(density) { (baseSizeDp.toPx() * item.scale) / 2f }
+              val halfH = with(density) { (baseSizeDp.toPx() * item.scale) / 2f }
+              IntOffset((centerOffsetX + halfW).roundToInt(), (centerOffsetY - halfH).roundToInt())
+            }
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable { onRemoveItem(item.instanceId) }
+            .padding(6.dp)
+            .testTag("stage_remove_item_button"),
+        ) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.error)
+              .border(2.dp, Color.White, CircleShape),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = "Remove ${item.catalogItem.name} from picture",
+              tint = Color.White,
+              modifier = Modifier.size(20.dp),
+            )
+          }
         }
       }
     }

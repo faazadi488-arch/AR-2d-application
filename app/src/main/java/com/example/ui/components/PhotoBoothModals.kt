@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -34,14 +36,18 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,6 +62,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -79,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.rememberAsyncImagePainter
 import com.example.R
 import com.example.audio.VoiceRecorderManager
+import com.example.data.local.CategoryEntity
 import com.example.data.local.GalleryPhotoEntity
 import com.example.data.model.CatalogItem
 import com.example.data.model.StudioColors
@@ -89,6 +97,202 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShareCustomPackSheet(
+  categories: List<CategoryEntity>,
+  catalogItems: List<CatalogItem>,
+  pronunciationMap: Map<String, String>,
+  onSharePack: (List<CategoryEntity>, List<CatalogItem>) -> Unit,
+  onImportPackClick: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val customCategories = remember(categories) { categories.filter { !it.isDefault } }
+  val customItems = remember(catalogItems) { catalogItems.filter { it.isCustom } }
+  val customVoiceCount = remember(pronunciationMap) { pronunciationMap.size }
+
+  val selectedCatMap = remember(customCategories) {
+    mutableStateMapOf<String, Boolean>().apply {
+      customCategories.forEach { put(it.name, true) }
+    }
+  }
+  val selectedItemMap = remember(customItems) {
+    mutableStateMapOf<String, Boolean>().apply {
+      customItems.forEach { put(it.id, true) }
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+  ) {
+    Column(
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Share Categories & Items",
+            style = MaterialTheme.typography.headlineSmall,
+          )
+          Text(
+            text = "Export your custom categories, cutouts, and recorded voices as a pack, or import one from a friend.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Rounded.Close, contentDescription = "Close pack sharing")
+        }
+      }
+
+      OutlinedButton(
+        onClick = {
+          onDismiss()
+          onImportPackClick()
+        },
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(48.dp)
+          .testTag("import_shared_pack_button"),
+      ) {
+        Icon(Icons.Rounded.FileUpload, contentDescription = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Import Shared Pack (.zip)")
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+      if (customCategories.isEmpty() && customItems.isEmpty() && customVoiceCount == 0) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Create custom categories, upload items via Add Item, or record your own voice pronunciations first — then share them here!",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+          )
+        }
+      } else {
+        LazyColumn(
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(230.dp),
+        ) {
+          if (customCategories.isNotEmpty()) {
+            item {
+              Text(
+                text = "Custom Categories (${customCategories.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+              )
+            }
+            items(customCategories, key = { "pack_cat_${it.name}" }) { cat ->
+              val checked = selectedCatMap[cat.name] ?: false
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable { selectedCatMap[cat.name] = !checked }
+                  .padding(horizontal = 6.dp, vertical = 4.dp),
+              ) {
+                Checkbox(
+                  checked = checked,
+                  onCheckedChange = { selectedCatMap[cat.name] = it },
+                )
+                Text(cat.name, style = MaterialTheme.typography.bodyLarge)
+              }
+            }
+          }
+
+          if (customItems.isNotEmpty()) {
+            item {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = "Custom Items (${customItems.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.secondary,
+              )
+            }
+            items(customItems, key = { "pack_item_${it.id}" }) { item ->
+              val checked = selectedItemMap[item.id] ?: false
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable { selectedItemMap[item.id] = !checked }
+                  .padding(horizontal = 6.dp, vertical = 4.dp),
+              ) {
+                Checkbox(
+                  checked = checked,
+                  onCheckedChange = { selectedItemMap[item.id] = it },
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(item.name, style = MaterialTheme.typography.bodyLarge)
+                  Text(
+                    text = if (item.customAudioPath != null) "${item.category} • Includes voice clip" else item.category,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+
+          if (customVoiceCount > 0) {
+            item {
+              Text(
+                text = "+ $customVoiceCount custom recorded pronunciation(s) will be bundled automatically.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 6.dp),
+              )
+            }
+          }
+        }
+
+        val chosenCats = customCategories.filter { selectedCatMap[it.name] == true }
+        val chosenItems = customItems.filter { selectedItemMap[it.id] == true }
+        val canShare = chosenCats.isNotEmpty() || chosenItems.isNotEmpty() || customVoiceCount > 0
+
+        Button(
+          onClick = {
+            onSharePack(chosenCats, chosenItems)
+            onDismiss()
+          },
+          enabled = canShare,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .testTag("export_share_pack_button"),
+        ) {
+          Icon(Icons.Rounded.Share, contentDescription = null)
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Share Pack with Others")
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+    }
+  }
+}
 
 @Composable
 fun CustomPronunciationDialog(
@@ -196,7 +400,7 @@ fun CustomPronunciationDialog(
         }
 
         Text(
-          text = "Record your own voice (up to 10s) for \"${item.name}\", or test the built-in English voice.",
+          text = "Record your own voice (up to 10s) for \"${item.name}\". Read Scene will use your recording by default!",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
@@ -339,7 +543,8 @@ fun CustomPronunciationDialog(
 @Composable
 fun PhotoPreviewDialog(
   photo: GalleryPhotoEntity,
-  onSpeakOutLoud: (String) -> Unit,
+  onSpeakOutLoud: (GalleryPhotoEntity) -> Unit,
+  onSharePhoto: (GalleryPhotoEntity) -> Unit,
   onDownloadPng: (GalleryPhotoEntity) -> Unit,
   onDelete: (GalleryPhotoEntity) -> Unit,
   onDismiss: () -> Unit,
@@ -404,7 +609,7 @@ fun PhotoPreviewDialog(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Button(
-            onClick = { onSpeakOutLoud(photo.sentence) },
+            onClick = { onSpeakOutLoud(photo) },
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
             modifier = Modifier
               .weight(1f)
@@ -425,25 +630,43 @@ fun PhotoPreviewDialog(
           }
 
           Button(
-            onClick = { onDownloadPng(photo) },
+            onClick = { onSharePhoto(photo) },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
             modifier = Modifier
               .weight(1f)
               .height(48.dp)
-              .testTag("preview_download_button"),
+              .testTag("preview_share_button"),
           ) {
-            Icon(Icons.Rounded.Download, contentDescription = null)
+            Icon(
+              Icons.Rounded.Share,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onTertiary,
+            )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = stringResource(R.string.save_to_device),
+              text = "Share",
+              color = MaterialTheme.colorScheme.onTertiary,
               maxLines = 1,
             )
           }
         }
 
         Row(
-          horizontalArrangement = Arrangement.End,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.fillMaxWidth(),
         ) {
+          OutlinedButton(
+            onClick = { onDownloadPng(photo) },
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("preview_download_button"),
+          ) {
+            Icon(Icons.Rounded.Download, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text = stringResource(R.string.save_to_device))
+          }
+
           TextButton(onClick = { onDelete(photo) }) {
             Icon(
               Icons.Rounded.DeleteOutline,
@@ -466,6 +689,7 @@ fun OfflineGallerySheet(
   photos: List<GalleryPhotoEntity>,
   onSelectPhoto: (GalleryPhotoEntity) -> Unit,
   onSpeakPhoto: (GalleryPhotoEntity) -> Unit,
+  onSharePhoto: (GalleryPhotoEntity) -> Unit,
   onDownloadPhoto: (GalleryPhotoEntity) -> Unit,
   onDeletePhoto: (GalleryPhotoEntity) -> Unit,
   onDismiss: () -> Unit,
@@ -584,6 +808,13 @@ fun OfflineGallerySheet(
                         Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = "Speak description",
                         tint = MaterialTheme.colorScheme.secondary,
+                      )
+                    }
+                    IconButton(onClick = { onSharePhoto(photo) }) {
+                      Icon(
+                        Icons.Rounded.Share,
+                        contentDescription = "Share photo",
+                        tint = MaterialTheme.colorScheme.tertiary,
                       )
                     }
                     IconButton(onClick = { onDownloadPhoto(photo) }) {

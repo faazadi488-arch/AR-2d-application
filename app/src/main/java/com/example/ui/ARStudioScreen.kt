@@ -54,6 +54,7 @@ import com.example.ui.components.NewCategoryDialog
 import com.example.ui.components.OfflineGallerySheet
 import com.example.ui.components.PhotoPreviewDialog
 import com.example.ui.components.SelectedItemInspector
+import com.example.ui.components.ShareCustomPackSheet
 import com.example.ui.components.StageUtilityRail
 import com.example.ui.components.TopVocabularyBanner
 import kotlinx.coroutines.delay
@@ -69,6 +70,7 @@ fun ARStudioScreen(
   val categories by viewModel.categories.collectAsStateWithLifecycle()
   val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
   val catalogItems by viewModel.catalogItems.collectAsStateWithLifecycle()
+  val pronunciationMap by viewModel.pronunciationMap.collectAsStateWithLifecycle()
   val placedItems by viewModel.placedItems.collectAsStateWithLifecycle()
   val selectedInstanceId by viewModel.selectedInstanceId.collectAsStateWithLifecycle()
   val selectedItem by viewModel.selectedPlacedItem.collectAsStateWithLifecycle()
@@ -97,6 +99,7 @@ fun ARStudioScreen(
   var showAddCustomSheet by remember { mutableStateOf(false) }
   var showGallerySheet by remember { mutableStateOf(false) }
   var showNewCategoryDialog by remember { mutableStateOf(false) }
+  var showSharePackSheet by remember { mutableStateOf(false) }
   var pronunciationTargetItem by remember { mutableStateOf<CatalogItem?>(null) }
   var showFlash by remember { mutableStateOf(false) }
 
@@ -129,10 +132,19 @@ fun ARStudioScreen(
     }
   }
 
+  val importPackLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) {
+      viewModel.importPackFromUri(uri)
+    }
+  }
+
   BackHandler(
     enabled = showAddCustomSheet ||
       showGallerySheet ||
       showNewCategoryDialog ||
+      showSharePackSheet ||
       pronunciationTargetItem != null ||
       lastCapturedPhoto != null ||
       selectedInstanceId != null,
@@ -140,6 +152,7 @@ fun ARStudioScreen(
     when {
       lastCapturedPhoto != null -> viewModel.dismissCapturedPreview()
       pronunciationTargetItem != null -> pronunciationTargetItem = null
+      showSharePackSheet -> showSharePackSheet = false
       showAddCustomSheet -> showAddCustomSheet = false
       showGallerySheet -> showGallerySheet = false
       showNewCategoryDialog -> showNewCategoryDialog = false
@@ -175,6 +188,7 @@ fun ARStudioScreen(
       stageSize = stageSize,
       onSelectItem = { id -> viewModel.selectPlacedItem(id, speak = true) },
       onTransformItem = viewModel::transformPlacedItem,
+      onRemoveItem = viewModel::removeItemById,
       modifier = Modifier.fillMaxSize(),
     )
 
@@ -235,6 +249,7 @@ fun ARStudioScreen(
               PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
           },
+          onOpenSharePack = { showSharePackSheet = true },
           onClearStage = viewModel::clearStage,
           modifier = Modifier.align(Alignment.TopEnd),
         )
@@ -276,6 +291,7 @@ fun ARStudioScreen(
         isCapturing = isCapturing,
         onSelectCategory = viewModel::selectCategory,
         onCreateCategoryClick = { showNewCategoryDialog = true },
+        onOpenSharePacks = { showSharePackSheet = true },
         onPlaceItem = viewModel::addItemToStage,
         onDeleteCustomItem = viewModel::deleteCustomItem,
         onOpenGallery = { showGallerySheet = true },
@@ -340,6 +356,23 @@ fun ARStudioScreen(
     )
   }
 
+  if (showSharePackSheet) {
+    ShareCustomPackSheet(
+      categories = categories,
+      catalogItems = catalogItems,
+      pronunciationMap = pronunciationMap,
+      onSharePack = { selectedCats, selectedItems ->
+        viewModel.exportAndSharePack(selectedCats, selectedItems) { chooserIntent ->
+          context.startActivity(chooserIntent)
+        }
+      },
+      onImportPackClick = {
+        importPackLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+      },
+      onDismiss = { showSharePackSheet = false },
+    )
+  }
+
   pronunciationTargetItem?.let { target ->
     CustomPronunciationDialog(
       item = target,
@@ -357,7 +390,12 @@ fun ARStudioScreen(
         showGallerySheet = false
         viewModel.openPhotoPreview(photo)
       },
-      onSpeakPhoto = { photo -> viewModel.speakSentence(photo.sentence) },
+      onSpeakPhoto = viewModel::speakPhotoOutLoud,
+      onSharePhoto = { photo ->
+        viewModel.sharePhoto(photo) { chooserIntent ->
+          context.startActivity(chooserIntent)
+        }
+      },
       onDownloadPhoto = viewModel::exportPhotoToDevice,
       onDeletePhoto = viewModel::deleteGalleryPhoto,
       onDismiss = { showGallerySheet = false },
@@ -367,7 +405,12 @@ fun ARStudioScreen(
   lastCapturedPhoto?.let { captured ->
     PhotoPreviewDialog(
       photo = captured,
-      onSpeakOutLoud = viewModel::speakSentence,
+      onSpeakOutLoud = viewModel::speakPhotoOutLoud,
+      onSharePhoto = { photo ->
+        viewModel.sharePhoto(photo) { chooserIntent ->
+          context.startActivity(chooserIntent)
+        }
+      },
       onDownloadPng = viewModel::exportPhotoToDevice,
       onDelete = viewModel::deleteGalleryPhoto,
       onDismiss = viewModel::dismissCapturedPreview,

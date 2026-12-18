@@ -28,6 +28,7 @@ data class GalleryPhotoEntity(
   val sentence: String,
   val itemSummary: String,
   val itemCount: Int,
+  val itemSequence: String = "",
   val createdAt: Long = System.currentTimeMillis(),
 )
 

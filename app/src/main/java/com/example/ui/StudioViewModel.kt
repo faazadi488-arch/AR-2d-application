@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -8,10 +9,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.audio.SceneSpeechSegment
 import com.example.audio.SpeechAudioManager
 import com.example.data.local.CategoryEntity
 import com.example.data.local.GalleryPhotoEntity
 import com.example.data.local.StudioDatabase
+import com.example.data.local.StudioPackManager
 import com.example.data.local.StudioRepository
 import com.example.data.model.BuiltInCatalog
 import com.example.data.model.CatalogItem
@@ -284,11 +287,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun removeItemById(instanceId: String) {
+    val remaining = _placedItems.value.filterNot { it.instanceId == instanceId }
+    _placedItems.value = remaining
+    if (_selectedInstanceId.value == instanceId) {
+      _selectedInstanceId.value = remaining.maxByOrNull { it.zIndex }?.instanceId
+    }
+  }
+
   fun deleteSelectedItem() {
     val selId = _selectedInstanceId.value ?: return
-    val remaining = _placedItems.value.filterNot { it.instanceId == selId }
-    _placedItems.value = remaining
-    _selectedInstanceId.value = remaining.maxByOrNull { it.zIndex }?.instanceId
+    removeItemById(selId)
   }
 
   fun clearStage() {
@@ -321,8 +330,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun speakFullSceneSentence() {
-    val sentence = VocabularySentenceBuilder.buildSceneSentence(_placedItems.value)
-    audioManager.speakText(sentence)
+    val sorted = _placedItems.value.sortedBy { it.zIndex }
+    val pronMap = pronunciationMap.value
+    val segments = sorted.map { item ->
+      val audioPath = pronMap[item.catalogItem.id] ?: item.catalogItem.customAudioPath
+      val colorPrefix = if (!item.colorSwatch.isNatural) item.colorSwatch.label else null
+      SceneSpeechSegment(
+        audioPath = audioPath,
+        fallbackPhrase = item.spokenArticlePhrase(),
+        colorPrefix = colorPrefix,
+      )
+    }
+    audioManager.speakSceneSegments(
+      segments = segments,
+      emptyFallback = VocabularySentenceBuilder.buildSceneSentence(sorted),
+    )
+  }
+
+  fun speakPhotoOutLoud(photo: GalleryPhotoEntity) {
+    if (photo.itemSequence.isBlank()) {
+      audioManager.speakText(photo.sentence)
+      return
+    }
+    val pronMap = pronunciationMap.value
+    val segments = photo.itemSequence.split(";;").mapNotNull { token ->
+      val parts = token.split("|")
+      if (parts.size < 3) return@mapNotNull null
+      val itemId = parts[0]
+      val colorPrefix = parts[1].takeIf { it.isNotBlank() }
+      val fallback = parts[2]
+      val audioPath = pronMap[itemId] ?: catalogItems.value.firstOrNull { it.id == itemId }?.customAudioPath
+      SceneSpeechSegment(
+        audioPath = audioPath,
+        fallbackPhrase = fallback,
+        colorPrefix = colorPrefix,
+      )
+    }
+    audioManager.speakSceneSegments(segments, photo.sentence)
   }
 
   fun speakSentence(sentence: String) {
@@ -380,7 +424,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     digitalZoomScale: Float,
   ) {
     if (_isCapturing.value) return
-    val itemsSnapshot = _placedItems.value
+    val itemsSnapshot = _placedItems.value.sortedBy { it.zIndex }
     val bgBitmap = when (_stageBackgroundMode.value) {
       StageBackgroundMode.CAMERA -> cameraBitmap ?: demoBitmap
       StageBackgroundMode.DEMO -> demoBitmap
@@ -412,11 +456,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         } else {
           itemsSnapshot.joinToString(" • ") { it.vocabularyPhrase() }
         }
+        val itemSequence = itemsSnapshot.joinToString(";;") { item ->
+          val colorLabel = if (!item.colorSwatch.isNatural) item.colorSwatch.label else ""
+          "${item.catalogItem.id}|$colorLabel|${item.spokenArticlePhrase()}"
+        }
         val id = repository.saveGalleryPhoto(
           imagePath = path,
           sentence = sentence,
           itemSummary = summary,
           itemCount = itemsSnapshot.size,
+          itemSequence = itemSequence,
         )
         GalleryPhotoEntity(
           id = id,
@@ -424,6 +473,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           sentence = sentence,
           itemSummary = summary,
           itemCount = itemsSnapshot.size,
+          itemSequence = itemSequence,
         )
       }
       _lastCapturedPhoto.value = savedPhoto
@@ -437,6 +487,51 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun dismissCapturedPreview() {
     _lastCapturedPhoto.value = null
+  }
+
+  fun sharePhoto(photo: GalleryPhotoEntity, onLaunchChooser: (Intent) -> Unit) {
+    val intent = StudioPackManager.createSharePhotoIntent(appContext, photo)
+    if (intent != null) {
+      onLaunchChooser(intent)
+    } else {
+      _statusMessage.value = "Photo file is unavailable to share"
+    }
+  }
+
+  fun exportAndSharePack(
+    selectedCategories: List<CategoryEntity>,
+    selectedItems: List<CatalogItem>,
+    onLaunchChooser: (Intent) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val intent = withContext(Dispatchers.IO) {
+        StudioPackManager.exportPackAndBuildShareIntent(
+          context = appContext,
+          categories = selectedCategories,
+          items = selectedItems,
+          pronunciationMap = pronunciationMap.value,
+        )
+      }
+      if (intent != null) {
+        onLaunchChooser(intent)
+      } else {
+        _statusMessage.value = "Could not create shareable pack"
+      }
+    }
+  }
+
+  fun importPackFromUri(uri: Uri) {
+    viewModelScope.launch {
+      val result = withContext(Dispatchers.IO) {
+        StudioPackManager.importPackFromUri(appContext, uri, repository)
+      }
+      result.onSuccess { stats ->
+        _statusMessage.value =
+          "Imported ${stats.itemsAdded} items, ${stats.categoriesAdded} categories, ${stats.voicesAdded} voice clips"
+      }.onFailure { err ->
+        _statusMessage.value = err.message ?: "Failed to import pack"
+      }
+    }
   }
 
   fun exportPhotoToDevice(photo: GalleryPhotoEntity) {

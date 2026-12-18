@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -245,6 +246,7 @@ fun StageUtilityRail(
   onSwitchToCamera: () -> Unit,
   onSwitchToDemo: () -> Unit,
   onPickBackgroundPhoto: () -> Unit,
+  onOpenSharePack: () -> Unit,
   onClearStage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -302,8 +304,19 @@ fun StageUtilityRail(
           text = "${String.format("%.1f", zoomRatio)}x",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.secondary,
-          modifier = Modifier.padding(bottom = 6.dp),
+          modifier = Modifier.padding(bottom = 4.dp),
         )
+
+        IconButton(
+          onClick = onOpenSharePack,
+          modifier = Modifier.testTag("share_pack_rail_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = "Share or import custom categories and items",
+            tint = MaterialTheme.colorScheme.tertiary,
+          )
+        }
 
         if (hasPlacedItems) {
           IconButton(
@@ -497,72 +510,116 @@ fun SelectedItemInspector(
         }
       }
 
-      Spacer(modifier = Modifier.height(2.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
+      // Spacious, full-sized action strip + prominent Remove pill button
       Row(
-        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        IconButton(
-          onClick = { onScaleDelta(-0.15f) },
-          modifier = Modifier.testTag("scale_down_button"),
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f),
         ) {
-          Icon(Icons.Rounded.Remove, contentDescription = "Shrink item", tint = Color.White)
+          item {
+            IconButton(
+              onClick = { onScaleDelta(-0.15f) },
+              modifier = Modifier.testTag("scale_down_button"),
+            ) {
+              Icon(Icons.Rounded.Remove, contentDescription = "Shrink item", tint = Color.White)
+            }
+          }
+          item {
+            IconButton(
+              onClick = { onScaleDelta(0.15f) },
+              modifier = Modifier.testTag("scale_up_button"),
+            ) {
+              Icon(Icons.Rounded.Add, contentDescription = "Enlarge item", tint = Color.White)
+            }
+          }
+          item {
+            IconButton(
+              onClick = onRotate,
+              modifier = Modifier.testTag("rotate_button"),
+            ) {
+              Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
+            }
+          }
+          item {
+            IconButton(
+              onClick = onFlipHorizontal,
+              modifier = Modifier.testTag("flip_h_button"),
+            ) {
+              Icon(
+                Icons.Rounded.Flip,
+                contentDescription = "Flip horizontally",
+                tint = if (item.isFlippedH) MaterialTheme.colorScheme.secondary else Color.White,
+              )
+            }
+          }
+          item {
+            IconButton(
+              onClick = onDuplicate,
+              modifier = Modifier.testTag("duplicate_item_button"),
+            ) {
+              Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate item", tint = Color.White)
+            }
+          }
+          item {
+            IconButton(
+              onClick = onBringToFront,
+              modifier = Modifier.testTag("bring_front_button"),
+            ) {
+              Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
+            }
+          }
+          item {
+            IconButton(
+              onClick = onRecordPronunciation,
+              modifier = Modifier.testTag("inspector_record_voice_button"),
+            ) {
+              Icon(
+                Icons.Rounded.Mic,
+                contentDescription = "Record custom pronunciation",
+                tint = if (item.catalogItem.customAudioPath != null) {
+                  MaterialTheme.colorScheme.secondary
+                } else {
+                  MaterialTheme.colorScheme.tertiary
+                },
+              )
+            }
+          }
         }
-        IconButton(
-          onClick = { onScaleDelta(0.15f) },
-          modifier = Modifier.testTag("scale_up_button"),
-        ) {
-          Icon(Icons.Rounded.Add, contentDescription = "Enlarge item", tint = Color.White)
-        }
-        IconButton(
-          onClick = onRotate,
-          modifier = Modifier.testTag("rotate_button"),
-        ) {
-          Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate item 15 degrees", tint = Color.White)
-        }
-        IconButton(
-          onClick = onFlipHorizontal,
-          modifier = Modifier.testTag("flip_h_button"),
-        ) {
-          Icon(
-            Icons.Rounded.Flip,
-            contentDescription = "Flip horizontally",
-            tint = if (item.isFlippedH) MaterialTheme.colorScheme.secondary else Color.White,
-          )
-        }
-        IconButton(
-          onClick = onDuplicate,
-          modifier = Modifier.testTag("duplicate_item_button"),
-        ) {
-          Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate item", tint = Color.White)
-        }
-        IconButton(
-          onClick = onBringToFront,
-          modifier = Modifier.testTag("bring_front_button"),
-        ) {
-          Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
-        }
-        IconButton(
-          onClick = onRecordPronunciation,
-          modifier = Modifier.testTag("inspector_record_voice_button"),
-        ) {
-          Icon(
-            Icons.Rounded.Mic,
-            contentDescription = "Record custom pronunciation",
-            tint = if (item.catalogItem.customAudioPath != null) {
-              MaterialTheme.colorScheme.secondary
-            } else {
-              MaterialTheme.colorScheme.tertiary
-            },
-          )
-        }
-        IconButton(
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Large, unmistakable Remove button
+        Surface(
           onClick = onDelete,
-          modifier = Modifier.testTag("delete_item_button"),
+          color = MaterialTheme.colorScheme.error,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("delete_item_button"),
         ) {
-          Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = MaterialTheme.colorScheme.error)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.DeleteOutline,
+              contentDescription = "Remove item from picture",
+              tint = Color.White,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Remove",
+              style = MaterialTheme.typography.labelLarge,
+              color = Color.White,
+            )
+          }
         }
       }
     }
@@ -578,6 +635,7 @@ fun BottomStudioDock(
   isCapturing: Boolean,
   onSelectCategory: (String) -> Unit,
   onCreateCategoryClick: () -> Unit,
+  onOpenSharePacks: () -> Unit,
   onPlaceItem: (CatalogItem) -> Unit,
   onDeleteCustomItem: (CatalogItem) -> Unit,
   onOpenGallery: () -> Unit,
@@ -638,6 +696,16 @@ fun BottomStudioDock(
             label = { Text("+ Category") },
             leadingIcon = {
               Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+          )
+        }
+        item(key = "cat_share") {
+          FilterChip(
+            selected = false,
+            onClick = onOpenSharePacks,
+            label = { Text("Share Packs") },
+            leadingIcon = {
+              Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
             },
           )
         }
