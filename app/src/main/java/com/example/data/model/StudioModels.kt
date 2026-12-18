@@ -1,6 +1,8 @@
 package com.example.data.model
 
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
+import com.example.R
 
 enum class StageBackgroundMode {
   CAMERA,
@@ -36,11 +38,11 @@ object StudioColors {
   val White = ColorSwatch("white", "White", 0xFFF8FAFC)
 
   val palette: List<ColorSwatch> = listOf(
-    Red, Blue, Yellow, Green, Pink, Orange, Purple, Teal, Black, White
+    Natural, Red, Blue, Yellow, Green, Pink, Orange, Purple, Teal, Black, White
   )
 
   fun findById(id: String): ColorSwatch =
-    (listOf(Natural) + palette).firstOrNull { it.id == id } ?: Blue
+    palette.firstOrNull { it.id == id } ?: Natural
 }
 
 data class CatalogItem(
@@ -48,20 +50,22 @@ data class CatalogItem(
   val name: String,
   val category: String,
   val builtInKey: String? = null,
+  @DrawableRes val photoResId: Int? = null,
   val customImagePath: String? = null,
   val customAudioPath: String? = null,
-  val defaultColorId: String = "red",
+  val defaultColorId: String = "natural",
   val isPlural: Boolean = false,
   val customDbId: Long? = null,
 ) {
   val isCustom: Boolean get() = customImagePath != null
+  val isPhotorealistic: Boolean get() = photoResId != null || customImagePath != null
 }
 
 data class PlacedItem(
   val instanceId: String,
   val catalogItem: CatalogItem,
-  val normX: Float = 0f, // Normalized offset from stage center (-0.5..0.5 of stage width)
-  val normY: Float = 0f, // Normalized offset from stage center (-0.5..0.5 of stage height)
+  val normX: Float = 0f,
+  val normY: Float = 0f,
   val scale: Float = 1f,
   val rotationDeg: Float = 0f,
   val isFlippedH: Boolean = false,
@@ -78,11 +82,11 @@ data class PlacedItem(
 
   fun spokenArticlePhrase(): String {
     val phrase = vocabularyPhrase().lowercase()
-    if (catalogItem.isPlural || phrase.endsWith("s") &&
+    if (catalogItem.isPlural || (phrase.endsWith("s") &&
       (catalogItem.name.equals("Sneakers", ignoreCase = true) ||
         catalogItem.name.equals("Jeans", ignoreCase = true) ||
         catalogItem.name.equals("Sunglasses", ignoreCase = true) ||
-        catalogItem.name.equals("Headphones", ignoreCase = true))
+        catalogItem.name.equals("Headphones", ignoreCase = true)))
     ) {
       return phrase
     }
@@ -109,32 +113,32 @@ object BuiltInCatalog {
   val defaultCategories = listOf("Clothes", "Accessories", "Animals", "Furniture")
 
   val items: List<CatalogItem> = listOf(
-    // Clothes
-    CatalogItem("builtin_jacket", "Jacket", "Clothes", builtInKey = "jacket", defaultColorId = "red"),
-    CatalogItem("builtin_tshirt", "T-Shirt", "Clothes", builtInKey = "tshirt", defaultColorId = "blue"),
-    CatalogItem("builtin_jeans", "Jeans", "Clothes", builtInKey = "jeans", defaultColorId = "blue", isPlural = true),
+    // Clothes (photorealistic front-facing)
+    CatalogItem("builtin_jacket", "Jacket", "Clothes", builtInKey = "jacket", photoResId = R.drawable.item_jacket, defaultColorId = "natural"),
+    CatalogItem("builtin_tshirt", "T-Shirt", "Clothes", builtInKey = "tshirt", photoResId = R.drawable.item_tshirt, defaultColorId = "natural"),
+    CatalogItem("builtin_jeans", "Jeans", "Clothes", builtInKey = "jeans", photoResId = R.drawable.item_jeans, defaultColorId = "natural", isPlural = true),
+    CatalogItem("builtin_sneakers", "Sneakers", "Clothes", builtInKey = "sneakers", photoResId = R.drawable.item_sneakers, defaultColorId = "natural", isPlural = true),
+    CatalogItem("builtin_hat", "Hat", "Clothes", builtInKey = "hat", photoResId = R.drawable.item_hat, defaultColorId = "natural"),
     CatalogItem("builtin_dress", "Dress", "Clothes", builtInKey = "dress", defaultColorId = "pink"),
-    CatalogItem("builtin_sneakers", "Sneakers", "Clothes", builtInKey = "sneakers", defaultColorId = "orange", isPlural = true),
-    CatalogItem("builtin_hat", "Hat", "Clothes", builtInKey = "hat", defaultColorId = "yellow"),
     CatalogItem("builtin_scarf", "Scarf", "Clothes", builtInKey = "scarf", defaultColorId = "purple"),
 
-    // Accessories
-    CatalogItem("builtin_sunglasses", "Sunglasses", "Accessories", builtInKey = "sunglasses", defaultColorId = "black", isPlural = true),
-    CatalogItem("builtin_backpack", "Backpack", "Accessories", builtInKey = "backpack", defaultColorId = "teal"),
+    // Accessories (photorealistic front-facing)
+    CatalogItem("builtin_sunglasses", "Sunglasses", "Accessories", builtInKey = "sunglasses", photoResId = R.drawable.item_sunglasses, defaultColorId = "natural", isPlural = true),
+    CatalogItem("builtin_backpack", "Backpack", "Accessories", builtInKey = "backpack", photoResId = R.drawable.item_backpack, defaultColorId = "natural"),
+    CatalogItem("builtin_headphones", "Headphones", "Accessories", builtInKey = "headphones", photoResId = R.drawable.item_headphones, defaultColorId = "natural", isPlural = true),
     CatalogItem("builtin_crown", "Crown", "Accessories", builtInKey = "crown", defaultColorId = "yellow"),
     CatalogItem("builtin_watch", "Watch", "Accessories", builtInKey = "watch", defaultColorId = "blue"),
-    CatalogItem("builtin_headphones", "Headphones", "Accessories", builtInKey = "headphones", defaultColorId = "red", isPlural = true),
 
-    // Animals
-    CatalogItem("builtin_cat", "Cat", "Animals", builtInKey = "cat", defaultColorId = "orange"),
-    CatalogItem("builtin_dog", "Dog", "Animals", builtInKey = "dog", defaultColorId = "yellow"),
+    // Animals (photorealistic front-facing)
+    CatalogItem("builtin_cat", "Cat", "Animals", builtInKey = "cat", photoResId = R.drawable.item_cat, defaultColorId = "natural"),
+    CatalogItem("builtin_dog", "Dog", "Animals", builtInKey = "dog", photoResId = R.drawable.item_dog, defaultColorId = "natural"),
     CatalogItem("builtin_butterfly", "Butterfly", "Animals", builtInKey = "butterfly", defaultColorId = "purple"),
     CatalogItem("builtin_owl", "Owl", "Animals", builtInKey = "owl", defaultColorId = "teal"),
 
-    // Furniture
-    CatalogItem("builtin_chair", "Chair", "Furniture", builtInKey = "chair", defaultColorId = "orange"),
+    // Furniture (photorealistic front-facing)
+    CatalogItem("builtin_chair", "Chair", "Furniture", builtInKey = "chair", photoResId = R.drawable.item_chair, defaultColorId = "natural"),
+    CatalogItem("builtin_plant", "Plant", "Furniture", builtInKey = "plant", photoResId = R.drawable.item_plant, defaultColorId = "natural"),
     CatalogItem("builtin_lamp", "Lamp", "Furniture", builtInKey = "lamp", defaultColorId = "yellow"),
     CatalogItem("builtin_sofa", "Sofa", "Furniture", builtInKey = "sofa", defaultColorId = "green"),
-    CatalogItem("builtin_plant", "Plant", "Furniture", builtInKey = "plant", defaultColorId = "green"),
   )
 }

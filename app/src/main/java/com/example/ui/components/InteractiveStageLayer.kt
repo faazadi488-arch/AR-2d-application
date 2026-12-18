@@ -2,10 +2,14 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -22,23 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
 import com.example.data.model.PlacedItem
-import com.example.graphics.BitmapUtils
 import com.example.graphics.ItemArtworkRenderer
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,50 +57,96 @@ fun InteractiveStageLayer(
   onTransformItem: (instanceId: String, deltaNormX: Float, deltaNormY: Float, zoomFactor: Float, rotationDelta: Float) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   val density = LocalDensity.current
   val baseSizeDp = remember(stageSize, density) {
     if (stageSize.width > 0) {
-      with(density) { (stageSize.width * 0.36f).toDp() }
+      with(density) { (stageSize.width * 0.38f).toDp() }
     } else {
-      140.dp
+      148.dp
     }
   }
+
+  val currentSelectedId by rememberUpdatedState(selectedInstanceId)
+  val currentStageSize by rememberUpdatedState(stageSize)
+  val onTransformState by rememberUpdatedState(onTransformItem)
 
   Box(
     modifier = modifier
       .fillMaxSize()
+      // Single-finger tap on empty background deselects
       .pointerInput(Unit) {
         detectTapGestures { onSelectItem(null) }
+      }
+      // Two-finger pinch & twist anywhere on stage also manipulates the selected item comfortably
+      .pointerInput(Unit) {
+        awaitEachGesture {
+          awaitFirstDown(requireUnconsumed = false)
+          var pastTouchSlop = false
+          val touchSlop = viewConfiguration.touchSlop
+          var zoomAccum = 1f
+          var rotationAccum = 0f
+
+          do {
+            val event = awaitPointerEvent()
+            val activePointers = event.changes.count { it.pressed }
+            val selId = currentSelectedId
+            if (activePointers >= 2 && selId != null) {
+              val zoomChange = event.calculateZoom()
+              val rotationChange = event.calculateRotation()
+              val panChange = event.calculatePan()
+
+              if (!pastTouchSlop) {
+                zoomAccum *= zoomChange
+                rotationAccum += rotationChange
+                val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                val zoomMotion = abs(1 - zoomAccum) * centroidSize
+                val rotationMotion = abs(rotationAccum) * kotlin.math.PI.toFloat() * centroidSize / 180f
+                if (zoomMotion > touchSlop || rotationMotion > touchSlop || panChange.getDistance() > touchSlop) {
+                  pastTouchSlop = true
+                }
+              }
+
+              if (pastTouchSlop) {
+                val w = currentStageSize.width.coerceAtLeast(1).toFloat()
+                val h = currentStageSize.height.coerceAtLeast(1).toFloat()
+                onTransformState(
+                  selId,
+                  panChange.x / w,
+                  panChange.y / h,
+                  zoomChange,
+                  rotationChange,
+                )
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+              }
+            }
+          } while (event.changes.any { it.pressed })
+        }
       }
   ) {
     placedItems.sortedBy { it.zIndex }.forEach { item ->
       val isSelected = item.instanceId == selectedInstanceId
-      val currentStageSize by rememberUpdatedState(stageSize)
-      val onTransform by rememberUpdatedState(onTransformItem)
       val onSelect by rememberUpdatedState(onSelectItem)
 
       val itemBitmap by produceState<android.graphics.Bitmap?>(
         initialValue = null,
         key1 = item.catalogItem.id,
-        key2 = item.colorSwatch.colorHex,
+        key2 = item.colorSwatch.id,
       ) {
         value = withContext(Dispatchers.Default) {
-          if (item.catalogItem.builtInKey != null) {
-            ItemArtworkRenderer.getBuiltInBitmap(
-              key = item.catalogItem.builtInKey,
-              colorHex = item.colorSwatch.colorHex,
-              sizePx = 480,
-            )
-          } else if (item.catalogItem.customImagePath != null) {
-            BitmapUtils.loadBitmapFromFile(item.catalogItem.customImagePath)
-          } else {
-            null
-          }
+          ItemArtworkRenderer.resolveItemBitmap(
+            context = context,
+            item = item.catalogItem,
+            swatch = item.colorSwatch,
+            sizePx = 480,
+          )
         }
       }
 
       val centerOffsetX = (item.normX * stageSize.width).roundToInt()
       val centerOffsetY = (item.normY * stageSize.height).roundToInt()
+      // Untransformed generous touch container so 2-finger pinch & twist work cleanly regardless of scale/flip/rotation
+      val touchBoxDp = max(baseSizeDp * item.scale + 48.dp, 188.dp)
 
       Box(
         contentAlignment = Alignment.Center,
@@ -103,64 +154,106 @@ fun InteractiveStageLayer(
           .align(Alignment.Center)
           .zIndex(item.zIndex.toFloat())
           .offset { IntOffset(centerOffsetX, centerOffsetY) }
-          .size(baseSizeDp)
-          .graphicsLayer {
-            scaleX = item.scale * (if (item.isFlippedH) -1f else 1f)
-            scaleY = item.scale
-            rotationZ = item.rotationDeg
-          }
-          .then(
-            if (isSelected) {
-              Modifier.border(
-                width = (2.dp / item.scale.coerceAtLeast(0.5f)),
-                color = MaterialTheme.colorScheme.tertiary,
-                shape = RoundedCornerShape(16.dp),
-              )
-            } else {
-              Modifier
-            }
-          )
+          .size(touchBoxDp)
           .pointerInput(item.instanceId) {
-            detectTapGestures {
-              onSelect(item.instanceId)
-            }
-          }
-          .pointerInput(item.instanceId) {
-            detectTransformGestures(panZoomLock = false) { _, pan, zoom, rotation ->
-              val w = currentStageSize.width.coerceAtLeast(1).toFloat()
-              val h = currentStageSize.height.coerceAtLeast(1).toFloat()
-              onSelect(item.instanceId)
-              onTransform(
-                item.instanceId,
-                pan.x / w,
-                pan.y / h,
-                zoom,
-                rotation,
-              )
+            awaitEachGesture {
+              val down = awaitFirstDown(requireUnconsumed = false)
+              var moved = false
+              var zoomAccum = 1f
+              var rotationAccum = 0f
+              var panAccumX = 0f
+              var panAccumY = 0f
+              val touchSlop = viewConfiguration.touchSlop
+              var selectedThisGesture = false
+              var canceled = false
+
+              do {
+                val event = awaitPointerEvent()
+                canceled = event.changes.any { it.isConsumed }
+                if (!canceled) {
+                  val zoomChange = event.calculateZoom()
+                  val rotationChange = event.calculateRotation()
+                  val panChange = event.calculatePan()
+
+                  if (!moved) {
+                    zoomAccum *= zoomChange
+                    rotationAccum += rotationChange
+                    panAccumX += panChange.x
+                    panAccumY += panChange.y
+                    val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                    val zoomMotion = abs(1 - zoomAccum) * centroidSize
+                    val rotMotion = abs(rotationAccum) * kotlin.math.PI.toFloat() * centroidSize / 180f
+                    val panDist = kotlin.math.hypot(panAccumX, panAccumY)
+                    if (zoomMotion > touchSlop || rotMotion > touchSlop || panDist > touchSlop) {
+                      moved = true
+                      if (!selectedThisGesture) {
+                        onSelect(item.instanceId)
+                        selectedThisGesture = true
+                      }
+                    }
+                  }
+
+                  if (moved) {
+                    val w = currentStageSize.width.coerceAtLeast(1).toFloat()
+                    val h = currentStageSize.height.coerceAtLeast(1).toFloat()
+                    if (rotationChange != 0f || zoomChange != 1f || panChange != androidx.compose.ui.geometry.Offset.Zero) {
+                      onTransformState(
+                        item.instanceId,
+                        panChange.x / w,
+                        panChange.y / h,
+                        zoomChange,
+                        rotationChange,
+                      )
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                  } else if (!event.changes.any { it.pressed }) {
+                    // Quick tap completed without drag/pinch: consume up so parent background doesn't deselect
+                    event.changes.forEach { it.consume() }
+                    onSelect(item.instanceId)
+                  }
+                }
+              } while (!canceled && event.changes.any { it.pressed })
             }
           }
           .testTag("placed_item_${item.catalogItem.id}"),
       ) {
-        val bmp = itemBitmap
-        if (bmp != null) {
-          val colorFilter = if (item.catalogItem.isCustom && !item.colorSwatch.isNatural) {
-            ColorFilter.tint(item.colorSwatch.composeColor, BlendMode.Modulate)
-          } else {
-            null
+        // Inner visual box receives scale, rotation, and horizontal flip WITHOUT distorting pointerInput coordinates
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(baseSizeDp)
+            .graphicsLayer {
+              scaleX = item.scale * (if (item.isFlippedH) -1f else 1f)
+              scaleY = item.scale
+              rotationZ = item.rotationDeg
+            }
+            .then(
+              if (isSelected) {
+                Modifier.border(
+                  width = (2.dp / item.scale.coerceAtLeast(0.5f)),
+                  color = MaterialTheme.colorScheme.tertiary,
+                  shape = RoundedCornerShape(16.dp),
+                )
+              } else {
+                Modifier
+              }
+            ),
+        ) {
+          val bmp = itemBitmap
+          if (bmp != null) {
+            Image(
+              bitmap = bmp.asImageBitmap(),
+              contentDescription = item.vocabularyPhrase(),
+              contentScale = ContentScale.Fit,
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(6.dp),
+            )
           }
-          Image(
-            bitmap = bmp.asImageBitmap(),
-            contentDescription = item.vocabularyPhrase(),
-            contentScale = ContentScale.Fit,
-            colorFilter = colorFilter,
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(6.dp),
-          )
         }
       }
 
-      // Non-flipped selection badge anchored near the top of the item
+      // Non-flipped selection badge anchored cleanly above the item
       if (isSelected) {
         Surface(
           color = Color(0xD9161422),
@@ -175,7 +268,7 @@ fun InteractiveStageLayer(
             },
         ) {
           Text(
-            text = item.vocabularyPhrase(),
+            text = "${item.vocabularyPhrase()} • ${String.format("%.1f", item.scale)}x",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.tertiary,

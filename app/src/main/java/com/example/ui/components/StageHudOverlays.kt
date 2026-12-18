@@ -8,10 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,7 +36,9 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FlipCameraAndroid
 import androidx.compose.material.icons.rounded.Layers
@@ -78,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +91,6 @@ import com.example.data.model.StageBackgroundMode
 import com.example.data.model.StudioColors
 import com.example.data.model.ViewportMode
 import com.example.data.model.VocabularySentenceBuilder
-import com.example.graphics.BitmapUtils
 import com.example.graphics.ItemArtworkRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -104,6 +102,7 @@ fun TopVocabularyBanner(
   isSpeaking: Boolean,
   onSpeakBanner: () -> Unit,
   onSpeakScene: () -> Unit,
+  onOpenPronunciation: (CatalogItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val pulseTransition = rememberInfiniteTransition(label = "speakPulse")
@@ -133,7 +132,7 @@ fun TopVocabularyBanner(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {
       FilledIconButton(
         onClick = onSpeakBanner,
@@ -151,7 +150,7 @@ fun TopVocabularyBanner(
         )
       }
 
-      Spacer(modifier = Modifier.width(12.dp))
+      Spacer(modifier = Modifier.width(10.dp))
 
       Column(
         modifier = Modifier
@@ -185,8 +184,24 @@ fun TopVocabularyBanner(
         )
       }
 
+      if (selectedItem != null) {
+        IconButton(
+          onClick = { onOpenPronunciation(selectedItem.catalogItem) },
+          modifier = Modifier.testTag("banner_record_pronunciation_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = "Record custom pronunciation",
+            tint = if (selectedItem.catalogItem.customAudioPath != null) {
+              MaterialTheme.colorScheme.secondary
+            } else {
+              Color.White
+            },
+          )
+        }
+      }
+
       if (placedItems.isNotEmpty()) {
-        Spacer(modifier = Modifier.width(6.dp))
         Surface(
           onClick = onSpeakScene,
           color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
@@ -223,12 +238,14 @@ fun StageUtilityRail(
   stageMode: StageBackgroundMode,
   viewportMode: ViewportMode,
   zoomRatio: Float,
+  hasPlacedItems: Boolean,
   onToggleCameraFacing: () -> Unit,
   onToggleViewport: () -> Unit,
   onZoomChange: (Float) -> Unit,
   onSwitchToCamera: () -> Unit,
   onSwitchToDemo: () -> Unit,
   onPickBackgroundPhoto: () -> Unit,
+  onClearStage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var showZoomSlider by remember { mutableStateOf(false) }
@@ -287,10 +304,22 @@ fun StageUtilityRail(
           color = MaterialTheme.colorScheme.secondary,
           modifier = Modifier.padding(bottom = 6.dp),
         )
+
+        if (hasPlacedItems) {
+          IconButton(
+            onClick = onClearStage,
+            modifier = Modifier.testTag("clear_stage_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.DeleteSweep,
+              contentDescription = "Clear all items from stage",
+              tint = Color(0xFFFF8A9B),
+            )
+          }
+        }
       }
     }
 
-    // Mode switcher chips (Camera / Demo / Photo)
     Surface(
       color = Color(0xCC161422),
       shape = RoundedCornerShape(18.dp),
@@ -345,7 +374,7 @@ fun StageUtilityRail(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Text("Zoom", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            Text("Camera Zoom", style = MaterialTheme.typography.labelLarge, color = Color.White)
             Text(
               "${String.format("%.1f", zoomRatio)}x",
               style = MaterialTheme.typography.labelLarge,
@@ -398,13 +427,13 @@ fun SelectedItemInspector(
   onScaleDelta: (Float) -> Unit,
   onRotate: () -> Unit,
   onFlipHorizontal: () -> Unit,
+  onDuplicate: () -> Unit,
   onBringToFront: () -> Unit,
+  onRecordPronunciation: () -> Unit,
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val swatches = remember(item.catalogItem.isCustom) {
-    if (item.catalogItem.isCustom) listOf(StudioColors.Natural) + StudioColors.palette else StudioColors.palette
-  }
+  val swatches = StudioColors.palette
 
   Surface(
     color = Color(0xDC181625),
@@ -413,7 +442,6 @@ fun SelectedItemInspector(
     modifier = modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-      // Color palette row + active color label
       Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
@@ -431,7 +459,7 @@ fun SelectedItemInspector(
         }
         Spacer(modifier = Modifier.width(8.dp))
         LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
           modifier = Modifier.weight(1f),
         ) {
           items(swatches, key = { it.id }) { swatch ->
@@ -442,7 +470,7 @@ fun SelectedItemInspector(
                 .minimumInteractiveComponentSize()
                 .clip(CircleShape)
                 .clickable { onSelectColor(swatch) }
-                .padding(6.dp)
+                .padding(5.dp)
                 .testTag("color_swatch_${swatch.id}"),
             ) {
               Box(
@@ -469,9 +497,8 @@ fun SelectedItemInspector(
         }
       }
 
-      Spacer(modifier = Modifier.height(4.dp))
+      Spacer(modifier = Modifier.height(2.dp))
 
-      // Transform & layer action buttons (all >= 48dp touch targets)
       Row(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -506,10 +533,30 @@ fun SelectedItemInspector(
           )
         }
         IconButton(
+          onClick = onDuplicate,
+          modifier = Modifier.testTag("duplicate_item_button"),
+        ) {
+          Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate item", tint = Color.White)
+        }
+        IconButton(
           onClick = onBringToFront,
           modifier = Modifier.testTag("bring_front_button"),
         ) {
           Icon(Icons.Rounded.Layers, contentDescription = "Bring to front", tint = Color.White)
+        }
+        IconButton(
+          onClick = onRecordPronunciation,
+          modifier = Modifier.testTag("inspector_record_voice_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Mic,
+            contentDescription = "Record custom pronunciation",
+            tint = if (item.catalogItem.customAudioPath != null) {
+              MaterialTheme.colorScheme.secondary
+            } else {
+              MaterialTheme.colorScheme.tertiary
+            },
+          )
         }
         IconButton(
           onClick = onDelete,
@@ -558,7 +605,6 @@ fun BottomStudioDock(
         .fillMaxWidth()
         .padding(top = 10.dp, bottom = 12.dp),
     ) {
-      // Category filter strip
       LazyRow(
         contentPadding = PaddingValues(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -599,7 +645,6 @@ fun BottomStudioDock(
 
       Spacer(modifier = Modifier.height(6.dp))
 
-      // 2D Item Catalog strip
       LazyRow(
         contentPadding = PaddingValues(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -615,7 +660,6 @@ fun BottomStudioDock(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Photo Booth action row: Gallery | Shutter | Add Custom Image
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -655,7 +699,6 @@ fun BottomStudioDock(
           }
         }
 
-        // Circular Photo Booth Shutter Button
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -713,16 +756,15 @@ private fun CatalogItemTile(
   onClick: () -> Unit,
   onDeleteCustom: (() -> Unit)?,
 ) {
+  val context = LocalContext.current
   val thumb by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = item.id) {
     value = withContext(Dispatchers.Default) {
-      if (item.builtInKey != null) {
-        val hex = StudioColors.findById(item.defaultColorId).colorHex
-        ItemArtworkRenderer.getBuiltInBitmap(item.builtInKey, hex, 160)
-      } else if (item.customImagePath != null) {
-        BitmapUtils.loadBitmapFromFile(item.customImagePath)
-      } else {
-        null
-      }
+      ItemArtworkRenderer.resolveItemBitmap(
+        context = context,
+        item = item,
+        swatch = StudioColors.findById(item.defaultColorId),
+        sizePx = 180,
+      )
     }
   }
 
@@ -732,7 +774,7 @@ private fun CatalogItemTile(
     shape = RoundedCornerShape(16.dp),
     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
     modifier = Modifier
-      .width(78.dp)
+      .width(80.dp)
       .testTag("catalog_item_${item.id}"),
   ) {
     Box {
@@ -744,7 +786,7 @@ private fun CatalogItemTile(
       ) {
         Box(
           contentAlignment = Alignment.Center,
-          modifier = Modifier.size(46.dp),
+          modifier = Modifier.size(48.dp),
         ) {
           val bmp = thumb
           if (bmp != null) {
@@ -752,7 +794,7 @@ private fun CatalogItemTile(
               bitmap = bmp.asImageBitmap(),
               contentDescription = item.name,
               contentScale = ContentScale.Fit,
-              modifier = Modifier.size(44.dp),
+              modifier = Modifier.size(46.dp),
             )
           }
         }

@@ -30,3 +30,10 @@ data class GalleryPhotoEntity(
   val itemCount: Int,
   val createdAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "item_pronunciations")
+data class PronunciationEntity(
+  @PrimaryKey val itemId: String,
+  val audioPath: String,
+  val updatedAt: Long = System.currentTimeMillis(),
+)

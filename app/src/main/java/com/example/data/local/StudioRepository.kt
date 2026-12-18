@@ -27,6 +27,11 @@ class StudioRepository(private val dao: StudioDao) {
 
   val galleryPhotos: Flow<List<GalleryPhotoEntity>> = dao.observeGalleryPhotos()
 
+  val pronunciations: Flow<Map<String, String>> =
+    dao.observePronunciations().map { list ->
+      list.associate { it.itemId to it.audioPath }
+    }
+
   suspend fun ensureDefaultCategories() {
     val defaults = BuiltInCatalog.defaultCategories.map {
       CategoryEntity(name = it, isDefault = true, createdAt = 0L)
@@ -52,7 +57,7 @@ class StudioRepository(private val dao: StudioDao) {
     audioPath: String?,
   ): Long {
     dao.insertCategory(CategoryEntity(name = category.trim(), isDefault = category in BuiltInCatalog.defaultCategories))
-    return dao.insertCustomItem(
+    val id = dao.insertCustomItem(
       CustomItemEntity(
         name = name.trim(),
         category = category.trim(),
@@ -61,13 +66,27 @@ class StudioRepository(private val dao: StudioDao) {
         defaultColorId = "natural",
       )
     )
+    if (audioPath != null) {
+      dao.upsertPronunciation(PronunciationEntity(itemId = "custom_$id", audioPath = audioPath))
+    }
+    return id
   }
 
   suspend fun deleteCustomItem(item: CatalogItem) {
     val dbId = item.customDbId ?: return
     dao.deleteCustomItem(dbId)
+    dao.deletePronunciation(item.id)
     item.customImagePath?.let { path -> runCatching { File(path).delete() } }
     item.customAudioPath?.let { path -> runCatching { File(path).delete() } }
+  }
+
+  suspend fun savePronunciation(itemId: String, audioPath: String) {
+    dao.upsertPronunciation(PronunciationEntity(itemId = itemId, audioPath = audioPath))
+  }
+
+  suspend fun deletePronunciation(itemId: String, existingPath: String?) {
+    dao.deletePronunciation(itemId)
+    existingPath?.let { runCatching { File(it).delete() } }
   }
 
   suspend fun saveGalleryPhoto(

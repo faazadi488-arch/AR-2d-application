@@ -37,4 +37,13 @@ interface StudioDao {
 
   @Query("DELETE FROM gallery_photos WHERE id = :id")
   suspend fun deleteGalleryPhoto(id: Long)
+
+  @Query("SELECT * FROM item_pronunciations")
+  fun observePronunciations(): Flow<List<PronunciationEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertPronunciation(entity: PronunciationEntity)
+
+  @Query("DELETE FROM item_pronunciations WHERE itemId = :itemId")
+  suspend fun deletePronunciation(itemId: String)
 }

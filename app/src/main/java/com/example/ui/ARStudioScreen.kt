@@ -42,11 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.CatalogItem
 import com.example.data.model.StageBackgroundMode
 import com.example.ui.components.AddCustomItemSheet
 import com.example.ui.components.BottomStudioDock
 import com.example.ui.components.CameraPermissionOnboardingCard
 import com.example.ui.components.CameraStageBackground
+import com.example.ui.components.CustomPronunciationDialog
 import com.example.ui.components.InteractiveStageLayer
 import com.example.ui.components.NewCategoryDialog
 import com.example.ui.components.OfflineGallerySheet
@@ -95,6 +97,7 @@ fun ARStudioScreen(
   var showAddCustomSheet by remember { mutableStateOf(false) }
   var showGallerySheet by remember { mutableStateOf(false) }
   var showNewCategoryDialog by remember { mutableStateOf(false) }
+  var pronunciationTargetItem by remember { mutableStateOf<CatalogItem?>(null) }
   var showFlash by remember { mutableStateOf(false) }
 
   val snackbarHostState = remember { SnackbarHostState() }
@@ -126,9 +129,17 @@ fun ARStudioScreen(
     }
   }
 
-  BackHandler(enabled = showAddCustomSheet || showGallerySheet || showNewCategoryDialog || lastCapturedPhoto != null || selectedInstanceId != null) {
+  BackHandler(
+    enabled = showAddCustomSheet ||
+      showGallerySheet ||
+      showNewCategoryDialog ||
+      pronunciationTargetItem != null ||
+      lastCapturedPhoto != null ||
+      selectedInstanceId != null,
+  ) {
     when {
       lastCapturedPhoto != null -> viewModel.dismissCapturedPreview()
+      pronunciationTargetItem != null -> pronunciationTargetItem = null
       showAddCustomSheet -> showAddCustomSheet = false
       showGallerySheet -> showGallerySheet = false
       showNewCategoryDialog -> showNewCategoryDialog = false
@@ -142,7 +153,6 @@ fun ARStudioScreen(
       .background(Color(0xFF12111A))
       .onSizeChanged { stageSize = it },
   ) {
-    // 1. Live Camera / Demo / Custom Background Layer
     CameraStageBackground(
       mode = stageMode,
       hasCameraPermission = hasCameraPermission && !cameraUnavailable,
@@ -159,7 +169,6 @@ fun ARStudioScreen(
       modifier = Modifier.fillMaxSize(),
     )
 
-    // 2. Interactive 2D AR Stage Layer
     InteractiveStageLayer(
       placedItems = placedItems,
       selectedInstanceId = selectedInstanceId,
@@ -169,7 +178,6 @@ fun ARStudioScreen(
       modifier = Modifier.fillMaxSize(),
     )
 
-    // 3. Camera Permission / Onboarding Card when Camera mode active without permission
     if (stageMode == StageBackgroundMode.CAMERA && (!hasCameraPermission || cameraUnavailable)) {
       CameraPermissionOnboardingCard(
         onEnableCamera = {
@@ -187,7 +195,6 @@ fun ARStudioScreen(
       )
     }
 
-    // 4. Top Vocabulary Banner + Right Utility Controls
     Column(
       modifier = Modifier
         .align(Alignment.TopCenter)
@@ -202,6 +209,7 @@ fun ARStudioScreen(
         isSpeaking = isSpeaking,
         onSpeakBanner = viewModel::speakBannerPhrase,
         onSpeakScene = viewModel::speakFullSceneSentence,
+        onOpenPronunciation = { item -> pronunciationTargetItem = item },
       )
 
       Box(modifier = Modifier.fillMaxWidth()) {
@@ -209,6 +217,7 @@ fun ARStudioScreen(
           stageMode = stageMode,
           viewportMode = viewportMode,
           zoomRatio = zoomRatio,
+          hasPlacedItems = placedItems.isNotEmpty(),
           onToggleCameraFacing = viewModel::toggleCameraFacing,
           onToggleViewport = viewModel::toggleViewportMode,
           onZoomChange = viewModel::setZoomRatio,
@@ -226,12 +235,12 @@ fun ARStudioScreen(
               PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
           },
+          onClearStage = viewModel::clearStage,
           modifier = Modifier.align(Alignment.TopEnd),
         )
       }
     }
 
-    // 5. Bottom Selected Item Inspector + Studio Dock
     Column(
       verticalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier
@@ -251,7 +260,9 @@ fun ARStudioScreen(
             onScaleDelta = viewModel::adjustSelectedScale,
             onRotate = { viewModel.rotateSelectedBy(15f) },
             onFlipHorizontal = viewModel::flipSelectedHorizontal,
+            onDuplicate = viewModel::duplicateSelectedItem,
             onBringToFront = viewModel::bringSelectedToFront,
+            onRecordPronunciation = { pronunciationTargetItem = active.catalogItem },
             onDelete = viewModel::deleteSelectedItem,
           )
         }
@@ -288,7 +299,6 @@ fun ARStudioScreen(
       )
     }
 
-    // 6. Screen Flash Overlay on Photo Booth Shutter
     AnimatedVisibility(
       visible = showFlash,
       enter = fadeIn(tween(60)),
@@ -302,7 +312,6 @@ fun ARStudioScreen(
       )
     }
 
-    // 7. Snackbar Host
     SnackbarHost(
       hostState = snackbarHostState,
       modifier = Modifier
@@ -314,7 +323,6 @@ fun ARStudioScreen(
     }
   }
 
-  // Modals & Bottom Sheets
   if (showAddCustomSheet) {
     AddCustomItemSheet(
       categories = categories,
@@ -329,6 +337,16 @@ fun ARStudioScreen(
     NewCategoryDialog(
       onConfirm = viewModel::addCategory,
       onDismiss = { showNewCategoryDialog = false },
+    )
+  }
+
+  pronunciationTargetItem?.let { target ->
+    CustomPronunciationDialog(
+      item = target,
+      onSaveRecording = { tempFile -> viewModel.saveItemPronunciation(target, tempFile) },
+      onDeleteExisting = { viewModel.deleteItemPronunciation(target) },
+      onSpeakDefaultTts = viewModel::speakSentence,
+      onDismiss = { pronunciationTargetItem = null },
     )
   }
 

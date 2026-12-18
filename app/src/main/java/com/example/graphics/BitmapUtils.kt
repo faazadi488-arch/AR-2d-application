@@ -6,19 +6,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.ColorUtils
+import com.example.data.model.ColorSwatch
 import com.example.data.model.PlacedItem
+import com.example.data.model.StudioColors
 import com.example.data.model.ViewportMode
 import java.io.File
 import java.io.FileOutputStream
@@ -58,7 +56,56 @@ object BitmapUtils {
   }
 
   /**
-   * Removes white/near-white background pixels cleanly via edge flood-fill + soft luminance keying.
+   * Luminance-preserving recoloring for realistic photos so fabric folds, seams, and highlights stay natural.
+   */
+  fun recolorPhotorealisticBitmap(source: Bitmap, swatch: ColorSwatch): Bitmap {
+    if (swatch.isNatural) return source
+    val width = source.width
+    val height = source.height
+    val pixels = IntArray(width * height)
+    source.getPixels(pixels, 0, width, 0, 0, width, height)
+
+    val targetColor = swatch.colorHex.toInt()
+    val targetHsl = FloatArray(3)
+    ColorUtils.colorToHSL(targetColor, targetHsl)
+    val srcHsl = FloatArray(3)
+
+    val isBlack = swatch.id == StudioColors.Black.id
+    val isWhite = swatch.id == StudioColors.White.id
+
+    for (i in pixels.indices) {
+      val px = pixels[i]
+      val a = Color.alpha(px)
+      if (a == 0) continue
+
+      ColorUtils.colorToHSL(px, srcHsl)
+      val srcL = srcHsl[2]
+
+      when {
+        isBlack -> {
+          srcHsl[0] = targetHsl[0]
+          srcHsl[1] = 0.14f
+          srcHsl[2] = (srcL * 0.36f).coerceIn(0.05f, 0.34f)
+        }
+        isWhite -> {
+          srcHsl[1] = (srcHsl[1] * 0.10f).coerceAtMost(0.08f)
+          srcHsl[2] = (0.58f + srcL * 0.38f).coerceIn(0.55f, 0.97f)
+        }
+        else -> {
+          srcHsl[0] = targetHsl[0]
+          srcHsl[1] = (targetHsl[1] * 0.85f).coerceIn(0.45f, 0.95f)
+          srcHsl[2] = (srcL * 0.62f + targetHsl[2] * 0.38f).coerceIn(0.14f, 0.88f)
+        }
+      }
+      val rgb = ColorUtils.HSLToColor(srcHsl)
+      pixels[i] = Color.argb(a, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+    }
+
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+  }
+
+  /**
+   * Removes white/near-white background pixels cleanly via edge flood-fill + soft luminance feathering.
    */
   fun removeWhiteBackground(source: Bitmap, threshold: Int = 225): Bitmap {
     val width = source.width
@@ -83,7 +130,6 @@ object BitmapUtils {
       return minC >= threshold && saturationSpread <= 35
     }
 
-    // Seed border pixels
     for (x in 0 until width) {
       val topIdx = x
       if (!visited[topIdx] && isLightNeutral(pixels[topIdx])) {
@@ -145,7 +191,6 @@ object BitmapUtils {
       }
     }
 
-    // Soft feather pass on edge pixels touching transparent pixels
     for (y in 1 until height - 1) {
       for (x in 1 until width - 1) {
         val idx = y * width + x
@@ -206,24 +251,8 @@ object BitmapUtils {
     }
   }
 
-  fun buildTintColorFilter(colorHex: Long): ColorFilter {
-    val c = colorHex.toInt()
-    val r = Color.red(c) / 255f
-    val g = Color.green(c) / 255f
-    val b = Color.blue(c) / 255f
-    // Blend original shading with chosen hue
-    val matrix = ColorMatrix(
-      floatArrayOf(
-        0.35f + 0.65f * r, 0f, 0f, 0f, 35f * r,
-        0f, 0.35f + 0.65f * g, 0f, 0f, 35f * g,
-        0f, 0f, 0.35f + 0.65f * b, 0f, 35f * b,
-        0f, 0f, 0f, 1f, 0f,
-      )
-    )
-    return ColorMatrixColorFilter(matrix)
-  }
-
   fun compositeScene(
+    context: Context,
     background: Bitmap,
     stageSize: IntSize,
     viewportMode: ViewportMode,
@@ -242,7 +271,6 @@ object BitmapUtils {
     val canvas = Canvas(out)
     canvas.drawColor(Color.parseColor("#12111A"))
 
-    // Draw background respecting ViewportMode + digital zoom
     val bgW = background.width.toFloat()
     val bgH = background.height.toFloat()
     val baseScale = when (viewportMode) {
@@ -258,26 +286,16 @@ object BitmapUtils {
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     canvas.drawBitmap(background, matrix, bgPaint)
 
-    // Draw placed 2D items in z-order
-    val baseItemPx = targetW * 0.36f
+    val baseItemPx = targetW * 0.38f
+    val itemPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val sorted = placedItems.sortedBy { it.zIndex }
     for (item in sorted) {
-      val itemBmp = if (item.catalogItem.builtInKey != null) {
-        ItemArtworkRenderer.getBuiltInBitmap(
-          key = item.catalogItem.builtInKey,
-          colorHex = item.colorSwatch.colorHex,
-          sizePx = 480,
-        )
-      } else if (item.catalogItem.customImagePath != null) {
-        loadBitmapFromFile(item.catalogItem.customImagePath)
-      } else {
-        null
-      } ?: continue
-
-      val itemPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-      if (item.catalogItem.isCustom && !item.colorSwatch.isNatural) {
-        itemPaint.colorFilter = PorterDuffColorFilter(item.colorSwatch.colorHex.toInt(), PorterDuff.Mode.MULTIPLY)
-      }
+      val itemBmp = ItemArtworkRenderer.resolveItemBitmap(
+        context = context,
+        item = item.catalogItem,
+        swatch = item.colorSwatch,
+        sizePx = 480,
+      ) ?: continue
 
       val centerX = targetW / 2f + item.normX * targetW
       val centerY = targetH / 2f + item.normY * targetH

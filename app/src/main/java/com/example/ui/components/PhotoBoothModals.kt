@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,16 +30,21 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -46,15 +54,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -62,13 +74,267 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.rememberAsyncImagePainter
 import com.example.R
+import com.example.audio.VoiceRecorderManager
 import com.example.data.local.GalleryPhotoEntity
+import com.example.data.model.CatalogItem
+import com.example.data.model.StudioColors
+import com.example.graphics.ItemArtworkRenderer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun CustomPronunciationDialog(
+  item: CatalogItem,
+  onSaveRecording: (File) -> Unit,
+  onDeleteExisting: () -> Unit,
+  onSpeakDefaultTts: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+  val recorderManager = remember { VoiceRecorderManager(context) }
+  val isRecording by recorderManager.isRecording.collectAsStateWithLifecycle()
+  val elapsedSeconds by recorderManager.elapsedSeconds.collectAsStateWithLifecycle()
+  val isPlayingPreview by recorderManager.isPlayingPreview.collectAsStateWithLifecycle()
+
+  var newRecordedFile by remember { mutableStateOf<File?>(null) }
+  var micDenied by remember { mutableStateOf(false) }
+
+  val existingFile = remember(item.customAudioPath) {
+    item.customAudioPath?.let { File(it) }?.takeIf { it.exists() }
+  }
+
+  val thumb by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = item.id) {
+    value = withContext(Dispatchers.Default) {
+      ItemArtworkRenderer.resolveItemBitmap(
+        context = context,
+        item = item,
+        swatch = StudioColors.findById(item.defaultColorId),
+        sizePx = 180,
+      )
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      recorderManager.release()
+    }
+  }
+
+  val startRec = {
+    val tempFile = File(context.cacheDir, "pron_temp_${System.currentTimeMillis()}.m4a")
+    newRecordedFile?.delete()
+    newRecordedFile = null
+    val ok = recorderManager.startRecording(tempFile, maxSeconds = 10) {
+      newRecordedFile = tempFile.takeIf { it.exists() && it.length() > 0L }
+    }
+    if (ok) newRecordedFile = tempFile
+  }
+
+  val micLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) {
+      micDenied = false
+      startRec()
+    } else {
+      micDenied = true
+    }
+  }
+
+  Dialog(onDismissRequest = {
+    recorderManager.release()
+    onDismiss()
+  }) {
+    Surface(
+      color = MaterialTheme.colorScheme.surface,
+      shape = RoundedCornerShape(26.dp),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(20.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Pronunciation: ${item.name}",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          IconButton(onClick = {
+            recorderManager.release()
+            onDismiss()
+          }) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close pronunciation dialog")
+          }
+        }
+
+        thumb?.let { bmp ->
+          Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = item.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+              .size(90.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .padding(8.dp),
+          )
+        }
+
+        Text(
+          text = "Record your own voice (up to 10s) for \"${item.name}\", or test the built-in English voice.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+
+        if (isRecording) {
+          Text(
+            text = "Recording ${String.format("%.1f", elapsedSeconds)}s / 10s",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          LinearProgressIndicator(
+            progress = { (elapsedSeconds / 10f).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+
+        if (micDenied) {
+          Text(
+            text = "Microphone permission is needed to record your voice.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+          )
+        }
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Button(
+            onClick = {
+              if (isRecording) {
+                newRecordedFile = recorderManager.stopRecording()
+              } else {
+                val hasMic = ContextCompat.checkSelfPermission(
+                  context,
+                  Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) startRec() else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+              }
+            },
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            ),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("pron_record_button"),
+          ) {
+            Icon(
+              imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+              contentDescription = null,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (isRecording) "Stop" else "Record")
+          }
+
+          OutlinedButton(
+            onClick = { onSpeakDefaultTts(item.name) },
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp),
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("English TTS")
+          }
+        }
+
+        val activeClip = newRecordedFile ?: existingFile
+        if (!isRecording && activeClip != null && activeClip.exists()) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            OutlinedButton(
+              onClick = {
+                if (isPlayingPreview) recorderManager.stopPreview() else recorderManager.playPreview(activeClip)
+              },
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+            ) {
+              Icon(
+                imageVector = if (isPlayingPreview) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(if (isPlayingPreview) "Stop" else "Play Voice")
+            }
+
+            IconButton(
+              onClick = {
+                recorderManager.stopPreview()
+                if (newRecordedFile != null) {
+                  newRecordedFile?.delete()
+                  newRecordedFile = null
+                } else {
+                  onDeleteExisting()
+                  onDismiss()
+                }
+              },
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Delete custom pronunciation",
+                tint = MaterialTheme.colorScheme.error,
+              )
+            }
+          }
+        }
+
+        val saveReady = newRecordedFile?.takeIf { !isRecording && it.exists() && it.length() > 0L }
+        if (saveReady != null) {
+          Button(
+            onClick = {
+              onSaveRecording(saveReady)
+              recorderManager.release()
+              onDismiss()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("pron_save_button"),
+          ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Save Custom Pronunciation", color = MaterialTheme.colorScheme.onSecondary)
+          }
+        }
+      }
+    }
+  }
+}
 
 @Composable
 fun PhotoPreviewDialog(

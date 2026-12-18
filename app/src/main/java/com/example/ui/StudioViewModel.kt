@@ -47,12 +47,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   val galleryPhotos: StateFlow<List<GalleryPhotoEntity>> =
     repository.galleryPhotos.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  val pronunciationMap: StateFlow<Map<String, String>> =
+    repository.pronunciations.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
   val catalogItems: StateFlow<List<CatalogItem>> =
-    repository.customCatalogItems
-      .combine(MutableStateFlow(BuiltInCatalog.items)) { custom, builtIn ->
-        custom + builtIn
+    combine(
+      repository.customCatalogItems,
+      MutableStateFlow(BuiltInCatalog.items),
+      pronunciationMap,
+    ) { custom, builtIn, pronMap ->
+      (custom + builtIn).map { item ->
+        val recordedPath = pronMap[item.id] ?: item.customAudioPath
+        if (recordedPath != item.customAudioPath) item.copy(customAudioPath = recordedPath) else item
       }
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BuiltInCatalog.items)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BuiltInCatalog.items)
 
   private val _selectedCategory = MutableStateFlow("All")
   val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
@@ -64,8 +72,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   val selectedInstanceId: StateFlow<String?> = _selectedInstanceId.asStateFlow()
 
   val selectedPlacedItem: StateFlow<PlacedItem?> =
-    combine(_placedItems, _selectedInstanceId) { items, selId ->
-      items.firstOrNull { it.instanceId == selId }
+    combine(_placedItems, _selectedInstanceId, pronunciationMap) { items, selId, pronMap ->
+      val found = items.firstOrNull { it.instanceId == selId } ?: return@combine null
+      val recordedPath = pronMap[found.catalogItem.id] ?: found.catalogItem.customAudioPath
+      if (recordedPath != found.catalogItem.customAudioPath) {
+        found.copy(catalogItem = found.catalogItem.copy(customAudioPath = recordedPath))
+      } else {
+        found
+      }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   private val _stageBackgroundMode = MutableStateFlow(StageBackgroundMode.CAMERA)
@@ -152,12 +166,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  fun getDemoBackgroundBitmap(): Bitmap = demoBitmap
+  private fun speakItemRespectingRecording(item: PlacedItem) {
+    val recorded = pronunciationMap.value[item.catalogItem.id] ?: item.catalogItem.customAudioPath
+    audioManager.speakPlacedItem(item, recorded)
+  }
 
   fun addItemToStage(item: CatalogItem) {
     val current = _placedItems.value
     val nextZ = (current.maxOfOrNull { it.zIndex } ?: 0) + 1
-    // Gentle stagger so multiple added items don't overlap identically
     val staggerIndex = current.size % 5
     val offsetX = (staggerIndex - 2) * 0.05f
     val offsetY = ((staggerIndex % 3) - 1) * 0.06f
@@ -174,14 +190,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
     _placedItems.value = current + placed
     _selectedInstanceId.value = placed.instanceId
-    audioManager.speakPlacedItem(placed)
+    speakItemRespectingRecording(placed)
   }
 
   fun selectPlacedItem(instanceId: String?, speak: Boolean = true) {
     _selectedInstanceId.value = instanceId
     if (speak && instanceId != null) {
       _placedItems.value.firstOrNull { it.instanceId == instanceId }?.let {
-        audioManager.speakPlacedItem(it)
+        speakItemRespectingRecording(it)
       }
     }
   }
@@ -244,6 +260,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun duplicateSelectedItem() {
+    val sel = selectedPlacedItem.value ?: return
+    val nextZ = (_placedItems.value.maxOfOrNull { it.zIndex } ?: 0) + 1
+    val copy = sel.copy(
+      instanceId = UUID.randomUUID().toString(),
+      normX = (sel.normX + 0.08f).coerceIn(-0.42f, 0.42f),
+      normY = (sel.normY + 0.06f).coerceIn(-0.42f, 0.42f),
+      zIndex = nextZ,
+    )
+    _placedItems.update { it + copy }
+    _selectedInstanceId.value = copy.instanceId
+    speakItemRespectingRecording(copy)
+  }
+
   fun bringSelectedToFront() {
     val selId = _selectedInstanceId.value ?: return
     _placedItems.update { list ->
@@ -284,7 +314,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun speakBannerPhrase() {
     val sel = selectedPlacedItem.value
     if (sel != null) {
-      audioManager.speakPlacedItem(sel)
+      speakItemRespectingRecording(sel)
     } else {
       speakFullSceneSentence()
     }
@@ -297,6 +327,51 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun speakSentence(sentence: String) {
     audioManager.speakText(sentence)
+  }
+
+  fun saveItemPronunciation(item: CatalogItem, tempAudioFile: File) {
+    viewModelScope.launch {
+      val destPath = withContext(Dispatchers.IO) {
+        val audioDir = File(appContext.filesDir, "custom_audio").apply { mkdirs() }
+        val safeId = item.id.replace(Regex("[^a-zA-Z0-9_]"), "_")
+        val dest = File(audioDir, "pron_${safeId}_${System.currentTimeMillis()}.m4a")
+        tempAudioFile.copyTo(dest, overwrite = true)
+        tempAudioFile.delete()
+        val oldPath = pronunciationMap.value[item.id]
+        if (oldPath != null && oldPath != dest.absolutePath) {
+          runCatching { File(oldPath).delete() }
+        }
+        repository.savePronunciation(item.id, dest.absolutePath)
+        dest.absolutePath
+      }
+      _placedItems.update { list ->
+        list.map { placed ->
+          if (placed.catalogItem.id == item.id) {
+            placed.copy(catalogItem = placed.catalogItem.copy(customAudioPath = destPath))
+          } else {
+            placed
+          }
+        }
+      }
+      _statusMessage.value = "Saved custom pronunciation for ${item.name}"
+    }
+  }
+
+  fun deleteItemPronunciation(item: CatalogItem) {
+    viewModelScope.launch {
+      val existing = pronunciationMap.value[item.id] ?: item.customAudioPath
+      repository.deletePronunciation(item.id, existing)
+      _placedItems.update { list ->
+        list.map { placed ->
+          if (placed.catalogItem.id == item.id) {
+            placed.copy(catalogItem = placed.catalogItem.copy(customAudioPath = null))
+          } else {
+            placed
+          }
+        }
+      }
+      _statusMessage.value = "Reverted ${item.name} to English voice"
+    }
   }
 
   fun capturePhotoBooth(
@@ -322,6 +397,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       val savedPhoto = withContext(Dispatchers.Default) {
         val composited = BitmapUtils.compositeScene(
+          context = appContext,
           background = bgBitmap,
           stageSize = stageSize,
           viewportMode = modeSnapshot,

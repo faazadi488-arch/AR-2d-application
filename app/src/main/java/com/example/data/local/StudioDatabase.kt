@@ -6,8 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-  entities = [CategoryEntity::class, CustomItemEntity::class, GalleryPhotoEntity::class],
-  version = 1,
+  entities = [
+    CategoryEntity::class,
+    CustomItemEntity::class,
+    GalleryPhotoEntity::class,
+    PronunciationEntity::class,
+  ],
+  version = 2,
   exportSchema = false,
 )
 abstract class StudioDatabase : RoomDatabase() {
@@ -23,7 +28,10 @@ abstract class StudioDatabase : RoomDatabase() {
           context.applicationContext,
           StudioDatabase::class.java,
           "ar_2d_studio.db",
-        ).build().also { INSTANCE = it }
+        )
+          .fallbackToDestructiveMigration(dropAllTables = false)
+          .build()
+          .also { INSTANCE = it }
       }
     }
   }

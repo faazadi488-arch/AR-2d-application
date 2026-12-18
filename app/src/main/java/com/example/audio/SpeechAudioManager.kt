@@ -62,11 +62,10 @@ class SpeechAudioManager(context: Context) {
     }
   }
 
-  fun speakPlacedItem(item: PlacedItem) {
-    val audioPath = item.catalogItem.customAudioPath
+  fun speakPlacedItem(item: PlacedItem, customPronunciationPath: String? = null) {
+    val audioPath = customPronunciationPath ?: item.catalogItem.customAudioPath
     if (audioPath != null && File(audioPath).exists()) {
       playAudioFile(audioPath) {
-        // After custom pronunciation, optionally stop cleanly
         _isSpeaking.value = false
       }
     } else {
