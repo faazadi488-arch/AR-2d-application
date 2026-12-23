@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
 import com.example.data.model.PlacedItem
 import com.example.graphics.ItemArtworkRenderer
+import com.example.pose.BodyFitEngine
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +63,7 @@ fun InteractiveStageLayer(
   val density = LocalDensity.current
   val baseSizeDp = remember(stageSize, density) {
     if (stageSize.width > 0) {
-      with(density) { (stageSize.width * 0.38f).toDp() }
+      with(density) { (stageSize.width * BodyFitEngine.BASE_ITEM_WIDTH_FRACTION).toDp() }
     } else {
       148.dp
     }
@@ -264,10 +265,16 @@ fun InteractiveStageLayer(
             },
         ) {
           Text(
-            text = "${item.vocabularyPhrase()} • ${String.format("%.1f", item.scale)}x",
+            text = buildString {
+              append(item.vocabularyPhrase())
+              append(" • ")
+              append(String.format("%.1f", item.scale))
+              append("x")
+              if (item.isBodyTracked) append(" • Auto-Fit")
+            },
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.tertiary,
+            color = if (item.isBodyTracked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }

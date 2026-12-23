@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -241,6 +242,12 @@ fun StageUtilityRail(
   viewportMode: ViewportMode,
   zoomRatio: Float,
   hasPlacedItems: Boolean,
+  autoFitEnabled: Boolean = false,
+  isPersonDetected: Boolean = false,
+  isAnalyzingPhotoPose: Boolean = false,
+  onToggleAutoFit: () -> Unit = {},
+  onFitAllWearables: () -> Unit = {},
+  onCaptureRawPhoto: () -> Unit = {},
   onHideMenus: () -> Unit,
   onToggleCameraFacing: () -> Unit,
   onToggleViewport: () -> Unit,
@@ -331,6 +338,17 @@ fun StageUtilityRail(
           }
 
           IconButton(
+            onClick = onToggleAutoFit,
+            modifier = Modifier.testTag("auto_fit_toggle_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AccessibilityNew,
+              contentDescription = if (autoFitEnabled) "Turn off Auto-Fit to body" else "Turn on Auto-Fit to body",
+              tint = if (autoFitEnabled) MaterialTheme.colorScheme.secondary else Color.White,
+            )
+          }
+
+          IconButton(
             onClick = { showStageTools = !showStageTools },
             modifier = Modifier.testTag("zoom_toggle_button"),
           ) {
@@ -366,6 +384,47 @@ fun StageUtilityRail(
               tint = Color.White,
             )
           }
+        }
+      }
+    }
+
+    AnimatedVisibility(visible = autoFitEnabled) {
+      val pillText = when {
+        isAnalyzingPhotoPose -> "Scanning person…"
+        isPersonDetected -> "Body detected • Tap to re-fit"
+        else -> "Point at a person to fit clothes"
+      }
+      val pillTint = if (isPersonDetected) {
+        MaterialTheme.colorScheme.secondary
+      } else {
+        Color(0xFFCBC8DE)
+      }
+      Surface(
+        onClick = onFitAllWearables,
+        enabled = isPersonDetected,
+        color = Color(0xCC161422),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, pillTint.copy(alpha = 0.45f)),
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .testTag("auto_fit_status_pill"),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(8.dp)
+              .clip(CircleShape)
+              .background(if (isPersonDetected) MaterialTheme.colorScheme.secondary else Color(0xFF94A3B8)),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = pillText,
+            style = MaterialTheme.typography.labelMedium,
+            color = pillTint,
+          )
         }
       }
     }
@@ -493,6 +552,40 @@ fun StageUtilityRail(
               }
             }
           }
+
+          if (stageMode == StageBackgroundMode.CAMERA) {
+            Surface(
+              onClick = {
+                showStageTools = false
+                onCaptureRawPhoto()
+              },
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("capture_raw_photo_button"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.CameraAlt,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Snap Clean Photo (Fit Later)",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = Color.White,
+                )
+              }
+            }
+          }
         }
       }
     }
@@ -508,6 +601,7 @@ fun SelectedItemInspector(
   onFlipHorizontal: () -> Unit,
   onDuplicate: () -> Unit,
   onBringToFront: () -> Unit,
+  onFitToBody: () -> Unit = {},
   onRecordPronunciation: () -> Unit,
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
@@ -587,6 +681,20 @@ fun SelectedItemInspector(
           horizontalArrangement = Arrangement.spacedBy(2.dp),
           modifier = Modifier.weight(1f),
         ) {
+          if (item.catalogItem.isWearable) {
+            item {
+              IconButton(
+                onClick = onFitToBody,
+                modifier = Modifier.testTag("fit_item_to_body_button"),
+              ) {
+                Icon(
+                  Icons.Rounded.AccessibilityNew,
+                  contentDescription = "Auto-fit item to person",
+                  tint = if (item.isBodyTracked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                )
+              }
+            }
+          }
           item {
             IconButton(
               onClick = { onScaleDelta(-0.15f) },

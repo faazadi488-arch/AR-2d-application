@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.view.ViewGroup
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -17,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,9 +30,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.R
+import com.example.data.model.DetectedBodyPose
 import com.example.data.model.StageBackgroundMode
 import com.example.data.model.ViewportMode
+import com.example.pose.BodyPoseDetectorHelper
+import java.util.concurrent.Executors
 
 @Composable
 fun CameraStageBackground(
@@ -41,6 +45,8 @@ fun CameraStageBackground(
   viewportMode: ViewportMode,
   defaultBackgroundResId: Int,
   customBackgroundBitmap: Bitmap?,
+  autoFitEnabled: Boolean = false,
+  onPoseDetected: (pose: DetectedBodyPose?, uprightWidth: Int, uprightHeight: Int, mirrorX: Boolean) -> Unit = { _, _, _, _ -> },
   onHardwareZoomRangeChanged: (Float, Float) -> Unit,
   onPreviewViewReady: (PreviewView?) -> Unit,
   onCameraUnavailable: () -> Unit,
@@ -48,6 +54,7 @@ fun CameraStageBackground(
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
+  val onPoseDetectedState by rememberUpdatedState(onPoseDetected)
 
   var boundCamera by remember { mutableStateOf<Camera?>(null) }
   var digitalFallbackScale by remember { mutableStateOf(1.0f) }
@@ -74,9 +81,12 @@ fun CameraStageBackground(
       }
     }
 
-    DisposableEffect(useFrontCamera, lifecycleOwner) {
+    DisposableEffect(useFrontCamera, autoFitEnabled, lifecycleOwner) {
       val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
       var cameraProvider: ProcessCameraProvider? = null
+      val analysisExecutor = if (autoFitEnabled) Executors.newSingleThreadExecutor() else null
+      val poseHelper = if (autoFitEnabled) BodyPoseDetectorHelper() else null
+      val mainExecutor = ContextCompat.getMainExecutor(context)
 
       val listener = Runnable {
         runCatching {
@@ -92,7 +102,30 @@ fun CameraStageBackground(
             it.surfaceProvider = previewView.surfaceProvider
           }
           provider.unbindAll()
-          val camera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
+
+          val camera = if (autoFitEnabled && analysisExecutor != null && poseHelper != null) {
+            val imageAnalysis = ImageAnalysis.Builder()
+              .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+              .build()
+              .also { analysis ->
+                analysis.setAnalyzer(
+                  analysisExecutor,
+                  poseHelper.createLiveAnalyzer(useFrontCamera = useFrontCamera) { pose, w, h, mirror ->
+                    mainExecutor.execute {
+                      onPoseDetectedState(pose, w, h, mirror)
+                    }
+                  },
+                )
+              }
+            runCatching {
+              provider.bindToLifecycle(lifecycleOwner, selector, preview, imageAnalysis)
+            }.getOrElse {
+              provider.unbindAll()
+              provider.bindToLifecycle(lifecycleOwner, selector, preview)
+            }
+          } else {
+            provider.bindToLifecycle(lifecycleOwner, selector, preview)
+          }
           boundCamera = camera
 
           val zoomState = camera.cameraInfo.zoomState.value
@@ -104,11 +137,13 @@ fun CameraStageBackground(
         }
       }
 
-      cameraProviderFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+      cameraProviderFuture.addListener(listener, mainExecutor)
 
       onDispose {
         boundCamera = null
         runCatching { cameraProvider?.unbindAll() }
+        poseHelper?.close()
+        analysisExecutor?.shutdown()
       }
     }
 

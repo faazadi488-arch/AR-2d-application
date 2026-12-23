@@ -21,12 +21,15 @@ import com.example.data.model.BuiltInCatalog
 import com.example.data.model.CatalogItem
 import com.example.data.model.ColorSwatch
 import com.example.data.model.DefaultBackground
+import com.example.data.model.DetectedBodyPose
 import com.example.data.model.PlacedItem
 import com.example.data.model.StageBackgroundMode
 import com.example.data.model.StudioColors
 import com.example.data.model.ViewportMode
 import com.example.data.model.VocabularySentenceBuilder
 import com.example.graphics.BitmapUtils
+import com.example.pose.BodyFitEngine
+import com.example.pose.BodyPoseDetectorHelper
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +123,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private val _isMenusHidden = MutableStateFlow(false)
   val isMenusHidden: StateFlow<Boolean> = _isMenusHidden.asStateFlow()
 
+  private val _autoFitEnabled = MutableStateFlow(false)
+  val autoFitEnabled: StateFlow<Boolean> = _autoFitEnabled.asStateFlow()
+
+  private val _detectedPose = MutableStateFlow<DetectedBodyPose?>(null)
+  val detectedPose: StateFlow<DetectedBodyPose?> = _detectedPose.asStateFlow()
+
+  private val _isPersonDetected = MutableStateFlow(false)
+  val isPersonDetected: StateFlow<Boolean> = _isPersonDetected.asStateFlow()
+
+  private val _isAnalyzingPhotoPose = MutableStateFlow(false)
+  val isAnalyzingPhotoPose: StateFlow<Boolean> = _isAnalyzingPhotoPose.asStateFlow()
+
+  private var lastPoseSourceWidth: Int = 1080
+  private var lastPoseSourceHeight: Int = 1920
+  private var lastPoseMirrorX: Boolean = false
+  private var currentStageSize: IntSize = IntSize.Zero
+  private var lastLostPoseTimestamp: Long = 0L
+
+  private val photoPoseHelper by lazy { BodyPoseDetectorHelper() }
+
   private val _statusMessage = MutableStateFlow<String?>(null)
   val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -145,13 +168,255 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun setStageBackgroundMode(mode: StageBackgroundMode) {
+    val changed = _stageBackgroundMode.value != mode
     _stageBackgroundMode.value = mode
+    if (changed) {
+      _detectedPose.value = null
+      _isPersonDetected.value = false
+      if (_autoFitEnabled.value && mode != StageBackgroundMode.CAMERA) {
+        analyzeCurrentStaticBackgroundPose(autoSnapAll = true)
+      }
+    }
   }
 
   fun selectDefaultBackground(background: DefaultBackground) {
     _selectedDefaultBackground.value = background
     _stageBackgroundMode.value = StageBackgroundMode.DEMO
+    _detectedPose.value = null
+    _isPersonDetected.value = false
     _statusMessage.value = "Background: ${background.title}"
+    if (_autoFitEnabled.value) {
+      analyzeCurrentStaticBackgroundPose(autoSnapAll = true)
+    }
+  }
+
+  fun updateStageSize(size: IntSize) {
+    if (size.width <= 0 || size.height <= 0) return
+    currentStageSize = size
+    if (_autoFitEnabled.value && _detectedPose.value != null) {
+      applyPoseToTrackedItems()
+    }
+  }
+
+  fun toggleAutoFit() {
+    val next = !_autoFitEnabled.value
+    _autoFitEnabled.value = next
+    if (next) {
+      if (_stageBackgroundMode.value == StageBackgroundMode.CAMERA) {
+        _statusMessage.value = "Auto-Fit ON — point camera at a person"
+      } else {
+        analyzeCurrentStaticBackgroundPose(autoSnapAll = true)
+      }
+    } else {
+      _isPersonDetected.value = false
+      _detectedPose.value = null
+      _placedItems.update { list -> list.map { if (it.isBodyTracked) it.copy(isBodyTracked = false) else it } }
+      _statusMessage.value = "Auto-Fit OFF — drag items freely"
+    }
+  }
+
+  fun onPoseFrameDetected(
+    pose: DetectedBodyPose?,
+    uprightWidth: Int,
+    uprightHeight: Int,
+    mirrorX: Boolean,
+  ) {
+    if (!_autoFitEnabled.value || _stageBackgroundMode.value != StageBackgroundMode.CAMERA) return
+    val now = System.currentTimeMillis()
+    if (pose == null) {
+      // Brief grace period prevents flickering when a landmark dips for 1-2 frames
+      if (now - lastLostPoseTimestamp > 650L && _isPersonDetected.value) {
+        _isPersonDetected.value = false
+        _detectedPose.value = null
+      }
+      return
+    }
+    lastLostPoseTimestamp = now
+    lastPoseSourceWidth = uprightWidth.coerceAtLeast(1)
+    lastPoseSourceHeight = uprightHeight.coerceAtLeast(1)
+    lastPoseMirrorX = mirrorX
+    val smoothed = BodyFitEngine.smoothPose(_detectedPose.value, pose, alpha = 0.35f)
+    _detectedPose.value = smoothed
+    _isPersonDetected.value = true
+    applyPoseToTrackedItems()
+  }
+
+  private fun currentDigitalZoomForFit(): Float {
+    return if (_stageBackgroundMode.value == StageBackgroundMode.CAMERA) {
+      val clampedHw = _zoomRatio.value.coerceIn(_hardwareMinZoom.value, _hardwareMaxZoom.value)
+      (_zoomRatio.value / clampedHw).coerceIn(0.5f, 3.0f)
+    } else {
+      _zoomRatio.value
+    }
+  }
+
+  private fun applyPoseToTrackedItems() {
+    val pose = _detectedPose.value ?: return
+    val size = currentStageSize
+    if (size.width <= 0 || size.height <= 0) return
+    val mode = _viewportMode.value
+    val digitalZoom = currentDigitalZoomForFit()
+
+    _placedItems.update { list ->
+      list.map { item ->
+        if (!item.isBodyTracked || !item.catalogItem.isWearable) {
+          item
+        } else {
+          val fit = BodyFitEngine.computeFitTransform(
+            item = item.catalogItem,
+            pose = pose,
+            stageSize = size,
+            viewportMode = mode,
+            digitalZoomScale = digitalZoom,
+            sourceWidth = lastPoseSourceWidth,
+            sourceHeight = lastPoseSourceHeight,
+            mirrorX = lastPoseMirrorX,
+          )
+          if (fit != null) {
+            item.copy(
+              normX = fit.normX,
+              normY = fit.normY,
+              scale = fit.scale,
+              rotationDeg = fit.rotationDeg,
+            )
+          } else {
+            item
+          }
+        }
+      }
+    }
+  }
+
+  private fun analyzeCurrentStaticBackgroundPose(autoSnapAll: Boolean) {
+    val bmp = when (_stageBackgroundMode.value) {
+      StageBackgroundMode.CUSTOM_PHOTO -> _customBackgroundBitmap.value
+      StageBackgroundMode.DEMO -> BitmapFactory.decodeResource(appContext.resources, _selectedDefaultBackground.value.drawableResId)
+      StageBackgroundMode.CAMERA -> null
+    } ?: return
+
+    _isAnalyzingPhotoPose.value = true
+    viewModelScope.launch {
+      val pose = withContext(Dispatchers.Default) {
+        photoPoseHelper.detectPoseInBitmap(bmp)
+      }
+      _isAnalyzingPhotoPose.value = false
+      if (pose != null) {
+        lastPoseSourceWidth = bmp.width.coerceAtLeast(1)
+        lastPoseSourceHeight = bmp.height.coerceAtLeast(1)
+        lastPoseMirrorX = false
+        _detectedPose.value = pose
+        _isPersonDetected.value = true
+        if (autoSnapAll) {
+          fitAllWearablesToBody(showToast = true)
+        } else {
+          applyPoseToTrackedItems()
+        }
+      } else {
+        _detectedPose.value = null
+        _isPersonDetected.value = false
+        _statusMessage.value = "No person detected in this photo"
+      }
+    }
+  }
+
+  fun fitAllWearablesToBody(showToast: Boolean = false) {
+    val pose = _detectedPose.value ?: return
+    val size = currentStageSize
+    if (size.width <= 0 || size.height <= 0) return
+    val mode = _viewportMode.value
+    val digitalZoom = currentDigitalZoomForFit()
+    var fittedCount = 0
+
+    _placedItems.update { list ->
+      list.map { item ->
+        if (!item.catalogItem.isWearable) {
+          item
+        } else {
+          val fit = BodyFitEngine.computeFitTransform(
+            item = item.catalogItem,
+            pose = pose,
+            stageSize = size,
+            viewportMode = mode,
+            digitalZoomScale = digitalZoom,
+            sourceWidth = lastPoseSourceWidth,
+            sourceHeight = lastPoseSourceHeight,
+            mirrorX = lastPoseMirrorX,
+          )
+          if (fit != null) {
+            fittedCount++
+            item.copy(
+              normX = fit.normX,
+              normY = fit.normY,
+              scale = fit.scale,
+              rotationDeg = fit.rotationDeg,
+              isBodyTracked = _autoFitEnabled.value,
+            )
+          } else {
+            item
+          }
+        }
+      }
+    }
+    if (showToast) {
+      _statusMessage.value = if (fittedCount > 0) {
+        "Fitted $fittedCount item(s) to person!"
+      } else {
+        "Person detected — tap clothes to auto-fit"
+      }
+    }
+  }
+
+  fun fitSelectedItemToBody() {
+    val sel = selectedPlacedItem.value ?: return
+    if (!sel.catalogItem.isWearable) return
+    if (!_autoFitEnabled.value) {
+      _autoFitEnabled.value = true
+    }
+    val pose = _detectedPose.value
+    if (pose == null) {
+      if (_stageBackgroundMode.value == StageBackgroundMode.CAMERA) {
+        _placedItems.update { list ->
+          list.map { if (it.instanceId == sel.instanceId) it.copy(isBodyTracked = true) else it }
+        }
+        _statusMessage.value = "Point camera at a person to fit ${sel.catalogItem.name}"
+      } else {
+        analyzeCurrentStaticBackgroundPose(autoSnapAll = false)
+        _placedItems.update { list ->
+          list.map { if (it.instanceId == sel.instanceId) it.copy(isBodyTracked = true) else it }
+        }
+      }
+      return
+    }
+    val fit = BodyFitEngine.computeFitTransform(
+      item = sel.catalogItem,
+      pose = pose,
+      stageSize = currentStageSize,
+      viewportMode = _viewportMode.value,
+      digitalZoomScale = currentDigitalZoomForFit(),
+      sourceWidth = lastPoseSourceWidth,
+      sourceHeight = lastPoseSourceHeight,
+      mirrorX = lastPoseMirrorX,
+    )
+    if (fit != null) {
+      _placedItems.update { list ->
+        list.map {
+          if (it.instanceId == sel.instanceId) {
+            it.copy(
+              normX = fit.normX,
+              normY = fit.normY,
+              scale = fit.scale,
+              rotationDeg = fit.rotationDeg,
+              isBodyTracked = true,
+            )
+          } else {
+            it
+          }
+        }
+      }
+      _statusMessage.value = "Fitted ${sel.catalogItem.name} to person"
+    } else {
+      _statusMessage.value = "Move back so that body part is visible"
+    }
   }
 
   fun setMenusHidden(hidden: Boolean) {
@@ -164,6 +429,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun toggleCameraFacing() {
     _useFrontCamera.update { !it }
+    _detectedPose.value = null
+    _isPersonDetected.value = false
   }
 
   fun updateHardwareZoomRange(minZoom: Float, maxZoom: Float) {
@@ -173,11 +440,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setZoomRatio(zoom: Float) {
     _zoomRatio.value = zoom.coerceIn(0.5f, 3.0f)
+    if (_autoFitEnabled.value && _detectedPose.value != null) {
+      applyPoseToTrackedItems()
+    }
   }
 
   fun toggleViewportMode() {
     _viewportMode.update {
       if (it == ViewportMode.FILL) ViewportMode.WIDE_FIT else ViewportMode.FILL
+    }
+    if (_autoFitEnabled.value && _detectedPose.value != null) {
+      applyPoseToTrackedItems()
     }
   }
 
@@ -189,7 +462,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       if (bmp != null) {
         _customBackgroundBitmap.value = bmp
         _stageBackgroundMode.value = StageBackgroundMode.CUSTOM_PHOTO
+        _detectedPose.value = null
+        _isPersonDetected.value = false
         _statusMessage.value = "Background photo loaded"
+        if (_autoFitEnabled.value) {
+          analyzeCurrentStaticBackgroundPose(autoSnapAll = true)
+        }
       } else {
         _statusMessage.value = "Could not load selected photo"
       }
@@ -207,16 +485,35 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val staggerIndex = current.size % 5
     val offsetX = (staggerIndex - 2) * 0.05f
     val offsetY = ((staggerIndex % 3) - 1) * 0.06f
+
+    val shouldTrack = _autoFitEnabled.value && item.isWearable
+    val activePose = if (shouldTrack) _detectedPose.value else null
+    val initialFit = if (activePose != null && currentStageSize.width > 0 && currentStageSize.height > 0) {
+      BodyFitEngine.computeFitTransform(
+        item = item,
+        pose = activePose,
+        stageSize = currentStageSize,
+        viewportMode = _viewportMode.value,
+        digitalZoomScale = currentDigitalZoomForFit(),
+        sourceWidth = lastPoseSourceWidth,
+        sourceHeight = lastPoseSourceHeight,
+        mirrorX = lastPoseMirrorX,
+      )
+    } else {
+      null
+    }
+
     val placed = PlacedItem(
       instanceId = UUID.randomUUID().toString(),
       catalogItem = item,
-      normX = offsetX,
-      normY = offsetY,
-      scale = 1.0f,
-      rotationDeg = 0f,
+      normX = initialFit?.normX ?: offsetX,
+      normY = initialFit?.normY ?: offsetY,
+      scale = initialFit?.scale ?: 1.0f,
+      rotationDeg = initialFit?.rotationDeg ?: 0f,
       isFlippedH = false,
       colorSwatch = StudioColors.findById(item.defaultColorId),
       zIndex = nextZ,
+      isBodyTracked = shouldTrack,
     )
     _placedItems.value = current + placed
     _selectedInstanceId.value = placed.instanceId
@@ -247,6 +544,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             normY = (item.normY + deltaNormY).coerceIn(-0.48f, 0.48f),
             scale = (item.scale * zoomFactor).coerceIn(0.3f, 3.2f),
             rotationDeg = (item.rotationDeg + rotationDelta) % 360f,
+            // Manual drag/pinch/rotate unlocks tracking so user fine-tuning persists
+            isBodyTracked = false,
           )
         } else {
           item
@@ -260,7 +559,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     _placedItems.update { list ->
       list.map { item ->
         if (item.instanceId == selId) {
-          item.copy(scale = (item.scale + delta).coerceIn(0.3f, 3.2f))
+          item.copy(
+            scale = (item.scale + delta).coerceIn(0.3f, 3.2f),
+            isBodyTracked = false,
+          )
         } else {
           item
         }
@@ -273,7 +575,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     _placedItems.update { list ->
       list.map { item ->
         if (item.instanceId == selId) {
-          item.copy(rotationDeg = (item.rotationDeg + degrees) % 360f)
+          item.copy(
+            rotationDeg = (item.rotationDeg + degrees) % 360f,
+            isBodyTracked = false,
+          )
         } else {
           item
         }
@@ -452,9 +757,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     cameraBitmap: Bitmap?,
     stageSize: IntSize,
     digitalZoomScale: Float,
+    rawOnly: Boolean = false,
   ) {
     if (_isCapturing.value) return
-    val itemsSnapshot = _placedItems.value.sortedBy { it.zIndex }
+    val itemsSnapshot = if (rawOnly) emptyList() else _placedItems.value.sortedBy { it.zIndex }
     val activeDefaultResId = _selectedDefaultBackground.value.drawableResId
     val bgBitmap = when (_stageBackgroundMode.value) {
       StageBackgroundMode.CAMERA -> cameraBitmap ?: BitmapFactory.decodeResource(appContext.resources, activeDefaultResId) ?: demoBitmap
@@ -471,19 +777,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     _isCapturing.value = true
     viewModelScope.launch {
       val savedPhoto = withContext(Dispatchers.Default) {
-        val composited = BitmapUtils.compositeScene(
-          context = appContext,
-          background = bgBitmap,
-          stageSize = stageSize,
-          viewportMode = modeSnapshot,
-          digitalZoomScale = effectiveDigitalZoom,
-          placedItems = itemsSnapshot,
-        )
-        val filename = "ar2d_${System.currentTimeMillis()}.png"
+        val composited = if (rawOnly && _stageBackgroundMode.value == StageBackgroundMode.CAMERA && cameraBitmap != null) {
+          cameraBitmap
+        } else {
+          BitmapUtils.compositeScene(
+            context = appContext,
+            background = bgBitmap,
+            stageSize = stageSize,
+            viewportMode = modeSnapshot,
+            digitalZoomScale = effectiveDigitalZoom,
+            placedItems = itemsSnapshot,
+          )
+        }
+        val filename = if (rawOnly) "ar2d_person_${System.currentTimeMillis()}.png" else "ar2d_${System.currentTimeMillis()}.png"
         val path = BitmapUtils.savePngToAppFiles(appContext, composited, "gallery", filename)
-        val sentence = VocabularySentenceBuilder.buildSceneSentence(itemsSnapshot)
+        val sentence = if (itemsSnapshot.isEmpty()) {
+          "Clean photo — tap Fit Clothes to try on outfits!"
+        } else {
+          VocabularySentenceBuilder.buildSceneSentence(itemsSnapshot)
+        }
         val summary = if (itemsSnapshot.isEmpty()) {
-          "Empty scene"
+          "Ready to dress up"
         } else {
           itemsSnapshot.joinToString(" • ") { it.vocabularyPhrase() }
         }
@@ -509,6 +823,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       }
       _lastCapturedPhoto.value = savedPhoto
       _isCapturing.value = false
+    }
+  }
+
+  fun loadGalleryPhotoForDressUp(photo: GalleryPhotoEntity) {
+    viewModelScope.launch {
+      val bmp = withContext(Dispatchers.IO) {
+        BitmapUtils.loadBitmapFromFile(photo.imagePath)
+      }
+      if (bmp != null) {
+        _lastCapturedPhoto.value = null
+        _customBackgroundBitmap.value = bmp
+        _stageBackgroundMode.value = StageBackgroundMode.CUSTOM_PHOTO
+        _zoomRatio.value = 1.0f
+        _viewportMode.value = ViewportMode.FILL
+        _placedItems.value = emptyList()
+        _selectedInstanceId.value = null
+        _detectedPose.value = null
+        _isPersonDetected.value = false
+        _autoFitEnabled.value = true
+        _selectedCategory.value = if (categories.value.any { it.name == "Clothes" }) "Clothes" else "All"
+        _statusMessage.value = "Photo ready! Pick an outfit to fit."
+        analyzeCurrentStaticBackgroundPose(autoSnapAll = false)
+      } else {
+        _statusMessage.value = "Could not open that photo"
+      }
     }
   }
 
@@ -716,5 +1055,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   override fun onCleared() {
     super.onCleared()
     audioManager.release()
+    photoPoseHelper.close()
   }
 }

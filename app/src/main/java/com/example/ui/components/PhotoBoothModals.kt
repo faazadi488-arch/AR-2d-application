@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -609,6 +610,7 @@ fun PhotoPreviewDialog(
   photo: GalleryPhotoEntity,
   onSpeakOutLoud: (GalleryPhotoEntity) -> Unit,
   onSharePhoto: (GalleryPhotoEntity) -> Unit,
+  onDressUpPhoto: (GalleryPhotoEntity) -> Unit = {},
   onDownloadPng: (GalleryPhotoEntity) -> Unit,
   onDelete: (GalleryPhotoEntity) -> Unit,
   onDismiss: () -> Unit,
@@ -715,6 +717,27 @@ fun PhotoPreviewDialog(
           }
         }
 
+        Button(
+          onClick = { onDressUpPhoto(photo) },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("dress_up_photo_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Checkroom,
+            contentDescription = null,
+            tint = Color.White,
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Fit Clothes on This Photo",
+            color = Color.White,
+            maxLines = 1,
+          )
+        }
+
         Row(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
@@ -752,6 +775,7 @@ fun PhotoPreviewDialog(
 fun OfflineGallerySheet(
   photos: List<GalleryPhotoEntity>,
   onSelectPhoto: (GalleryPhotoEntity) -> Unit,
+  onDressUpPhoto: (GalleryPhotoEntity) -> Unit = {},
   onSpeakPhoto: (GalleryPhotoEntity) -> Unit,
   onSharePhoto: (GalleryPhotoEntity) -> Unit,
   onDownloadPhoto: (GalleryPhotoEntity) -> Unit,
@@ -863,6 +887,23 @@ fun OfflineGallerySheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                   Spacer(modifier = Modifier.height(6.dp))
+                  OutlinedButton(
+                    onClick = { onDressUpPhoto(photo) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(48.dp)
+                      .testTag("gallery_dress_up_${photo.id}"),
+                  ) {
+                    Icon(
+                      Icons.Rounded.Checkroom,
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Fit Clothes", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                  }
+                  Spacer(modifier = Modifier.height(2.dp))
                   Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),

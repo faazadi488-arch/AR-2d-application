@@ -109,6 +109,9 @@ fun ARStudioScreen(
   val lastCapturedPhoto by viewModel.lastCapturedPhoto.collectAsStateWithLifecycle()
   val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
   val isMenusHidden by viewModel.isMenusHidden.collectAsStateWithLifecycle()
+  val autoFitEnabled by viewModel.autoFitEnabled.collectAsStateWithLifecycle()
+  val isPersonDetected by viewModel.isPersonDetected.collectAsStateWithLifecycle()
+  val isAnalyzingPhotoPose by viewModel.isAnalyzingPhotoPose.collectAsStateWithLifecycle()
   val canUndoRemoval by viewModel.canUndoStageRemoval.collectAsStateWithLifecycle()
   val galleryPhotos by viewModel.galleryPhotos.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -188,6 +191,25 @@ fun ARStudioScreen(
         cameraBitmap = camBmp,
         stageSize = stageSize,
         digitalZoomScale = digitalFallback,
+        rawOnly = false,
+      )
+      delay(180)
+      showFlash = false
+    }
+  }
+
+  val triggerRawCapture: () -> Unit = {
+    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    scope.launch {
+      showFlash = true
+      val camBmp = previewViewRef?.bitmap
+      val clampedHw = zoomRatio.coerceIn(hwMinZoom, hwMaxZoom)
+      val digitalFallback = (zoomRatio / clampedHw).coerceIn(0.5f, 3.0f)
+      viewModel.capturePhotoBooth(
+        cameraBitmap = camBmp,
+        stageSize = stageSize,
+        digitalZoomScale = digitalFallback,
+        rawOnly = true,
       )
       delay(180)
       showFlash = false
@@ -224,7 +246,10 @@ fun ARStudioScreen(
     modifier = Modifier
       .fillMaxSize()
       .background(Color(0xFF12111A))
-      .onSizeChanged { stageSize = it },
+      .onSizeChanged {
+        stageSize = it
+        viewModel.updateStageSize(it)
+      },
   ) {
     CameraStageBackground(
       mode = stageMode,
@@ -234,6 +259,8 @@ fun ARStudioScreen(
       viewportMode = viewportMode,
       defaultBackgroundResId = selectedDefaultBg.drawableResId,
       customBackgroundBitmap = customBackgroundBitmap,
+      autoFitEnabled = autoFitEnabled,
+      onPoseDetected = viewModel::onPoseFrameDetected,
       onHardwareZoomRangeChanged = viewModel::updateHardwareZoomRange,
       onPreviewViewReady = { previewViewRef = it },
       onCameraUnavailable = {
@@ -298,6 +325,18 @@ fun ARStudioScreen(
             viewportMode = viewportMode,
             zoomRatio = zoomRatio,
             hasPlacedItems = placedItems.isNotEmpty(),
+            autoFitEnabled = autoFitEnabled,
+            isPersonDetected = isPersonDetected,
+            isAnalyzingPhotoPose = isAnalyzingPhotoPose,
+            onToggleAutoFit = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              viewModel.toggleAutoFit()
+            },
+            onFitAllWearables = {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              viewModel.fitAllWearablesToBody(showToast = true)
+            },
+            onCaptureRawPhoto = triggerRawCapture,
             onHideMenus = {
               haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
               viewModel.setMenusHidden(true)
@@ -424,6 +463,10 @@ fun ARStudioScreen(
               onFlipHorizontal = viewModel::flipSelectedHorizontal,
               onDuplicate = viewModel::duplicateSelectedItem,
               onBringToFront = viewModel::bringSelectedToFront,
+              onFitToBody = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.fitSelectedItemToBody()
+              },
               onRecordPronunciation = { pronunciationTargetItem = active.catalogItem },
               onDelete = viewModel::deleteSelectedItem,
             )
@@ -573,6 +616,10 @@ fun ARStudioScreen(
         showGallerySheet = false
         viewModel.openPhotoPreview(photo)
       },
+      onDressUpPhoto = { photo ->
+        showGallerySheet = false
+        viewModel.loadGalleryPhotoForDressUp(photo)
+      },
       onSpeakPhoto = viewModel::speakPhotoOutLoud,
       onSharePhoto = { photo ->
         viewModel.sharePhoto(photo, launchShareIntent)
@@ -590,6 +637,7 @@ fun ARStudioScreen(
       onSharePhoto = { photo ->
         viewModel.sharePhoto(photo, launchShareIntent)
       },
+      onDressUpPhoto = viewModel::loadGalleryPhotoForDressUp,
       onDownloadPng = viewModel::exportPhotoToDevice,
       onDelete = viewModel::deleteGalleryPhoto,
       onDismiss = viewModel::dismissCapturedPreview,
